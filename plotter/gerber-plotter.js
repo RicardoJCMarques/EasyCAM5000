@@ -1,6 +1,5 @@
-// plotter/gerber-plotter.js - Refactored with config integration
+// plotter/gerber-plotter.js
 // Simplified Gerber plotter for Clipper2 pipeline
-// Creates basic primitives without hole preservation - Clipper2 handles it
 
 (function() {
     'use strict';
@@ -29,7 +28,8 @@
                 drillsCreated: 0,
                 primitivesCreated: 0,
                 regionPointCounts: [],
-                traceLengths: []
+                traceLengths: [],
+                arcsCreated: 0
             };
         }
         
@@ -54,7 +54,8 @@
                 drillsCreated: 0,
                 primitivesCreated: 0,
                 regionPointCounts: [],
-                traceLengths: []
+                traceLengths: [],
+                arcsCreated: 0
             };
             
             // Store apertures for reference
@@ -232,22 +233,47 @@
             };
             
             let points;
+            let primitive;
             
             // Handle arc traces
-            if (trace.arc && (trace.interpolation === 'G02' || trace.interpolation === 'G03')) {
-                points = this.createArcPoints(
-                    trace.start,
-                    trace.end,
-                    trace.arc,
-                    trace.clockwise !== false
+            if (trace.arc && (trace.interpolation === 'G02' || trace.interpolation === 'G03' || 
+                trace.interpolation === 'cw_arc' || trace.interpolation === 'ccw_arc')) {
+                
+                const center = {
+                    x: trace.start.x + trace.arc.i,
+                    y: trace.start.y + trace.arc.j
+                };
+                
+                const radius = Math.sqrt(
+                    Math.pow(trace.start.x - center.x, 2) +
+                    Math.pow(trace.start.y - center.y, 2)
                 );
-                this.debug(`  Arc trace with ${points.length} interpolated points`);
+                
+                const startAngle = Math.atan2(trace.start.y - center.y, trace.start.x - center.x);
+                const endAngle = Math.atan2(trace.end.y - center.y, trace.end.x - center.x);
+                const clockwise = trace.clockwise !== false;
+                
+                points = this.createArcPoints(trace.start, trace.end, trace.arc, clockwise);
+                primitive = new PathPrimitive(points, properties);
+                
+                // Add arc segment metadata for reconstruction
+                primitive.addArcSegment(
+                    0,                      // start index
+                    points.length - 1,      // end index
+                    center,
+                    radius,
+                    startAngle,
+                    endAngle,
+                    clockwise
+                );
+                
+                this.creationStats.arcsCreated++;
+                this.debug(`  Arc trace with ${points.length} interpolated points and metadata for reconstruction`);
             } else {
                 // Simple line
                 points = [trace.start, trace.end];
+                primitive = new PathPrimitive(points, properties);
             }
-            
-            const primitive = new PathPrimitive(points, properties);
             
             this.creationStats.tracesCreated++;
             this.creationStats.traceLengths.push(length);
@@ -624,6 +650,7 @@
                 this.debug(`    Min/Max points: ${Math.min(...this.creationStats.regionPointCounts)}/${Math.max(...this.creationStats.regionPointCounts)}`);
             }
             this.debug(`  Traces: ${this.creationStats.tracesCreated}`);
+            this.debug(`  Arcs: ${this.creationStats.arcsCreated}`);
             if (this.creationStats.traceLengths.length > 0) {
                 const avgLength = this.creationStats.traceLengths.reduce((a, b) => a + b, 0) / this.creationStats.traceLengths.length;
                 this.debug(`    Average trace length: ${avgLength.toFixed(3)}mm`);
