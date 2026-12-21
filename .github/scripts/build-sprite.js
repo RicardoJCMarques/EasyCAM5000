@@ -1,13 +1,13 @@
 /*!
-* @file        .github/scripts/build-sprite.js
-* @description Sprite build script - Bundles individual .svg icons for embbedding
-* @author      Eltryus - Ricardo Marques
-* @copyright   2025-2026 Eltryus - Ricardo Marques
-* @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
-*
-* SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
-* SPDX-License-Identifier: AGPL-3.0-or-later
-*/
+ * @file        .github/scripts/build-sprite.js
+ * @description Sprite build script - Bundles individual .svg icons for embbedding
+ * @author      Eltryus - Ricardo Marques
+ * @copyright   2025-2026 Eltryus - Ricardo Marques
+ * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
+ *
+ * SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
 
 const fs = require('fs');
 const path = require('path');

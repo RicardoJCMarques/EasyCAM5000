@@ -1,6 +1,6 @@
 # EasyTrace5000 - Browser-Based PCB CAM
 
-![Status: v1.7.0](https://img.shields.io/badge/status-v1.7.0-green.svg)
+![Status: v1.7.9](https://img.shields.io/badge/status-v1.7.9-green.svg)
 ![Part of: EasyCAM5000](https://img.shields.io/badge/suite-EasyCAM5000-blue.svg)
 ![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)
 

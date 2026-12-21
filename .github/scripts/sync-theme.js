@@ -1,13 +1,13 @@
 /*!
-* @file        .github/scripts/sync-theme.js
-* @description Syncs dark.json into theme.css and checks every shipped theme - run manually on .json changes
-* @author      Eltryus - Ricardo Marques
-* @copyright   2025-2026 Eltryus - Ricardo Marques
-* @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
-*
-* SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
-* SPDX-License-Identifier: AGPL-3.0-or-later
-*/
+ * @file        .github/scripts/sync-theme.js
+ * @description Syncs dark.json into theme.css and checks every shipped theme - run manually on .json changes
+ * @author      Eltryus - Ricardo Marques
+ * @copyright   2025-2026 Eltryus - Ricardo Marques
+ * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
+ *
+ * SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
 
 const fs = require('fs');
 const path = require('path');

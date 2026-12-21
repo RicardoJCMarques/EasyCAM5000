@@ -18,11 +18,15 @@
   'use strict';
 
   class ShortcutManager {
-    /** @param {ModalManager} modalManager */
-    constructor(modalManager) {
+    /**
+     * @param {ModalManager} modalManager
+     * @param {Function} dismissMenu - closes an open toolbar menu; returns whether one was open
+     */
+    constructor(modalManager, dismissMenu) {
       this.shortcuts = [];
       this.actions = {};
       this.modalManager = modalManager;
+      this.dismissMenu = dismissMenu;
       document.addEventListener('keydown', e => this.handleKeyDown(e));
     }
 
@@ -112,20 +116,10 @@
         return;
       }
 
-      // Close open dropdown on Escape before checking shortcuts
-      if (e.key === 'Escape') {
-        const openDropdown = document.querySelector('.dropdown-content.is-open');
-        if (openDropdown) {
-          e.preventDefault();
-          openDropdown.classList.remove('is-open');
-          const btn = openDropdown.previousElementSibling;
-          if (btn) {
-            btn.classList.remove('active');
-            btn.setAttribute('aria-expanded', 'false');
-            btn.focus();
-          }
-          return;
-        }
+      // An open toolbar menu takes Escape before any shortcut
+      if (e.key === 'Escape' && this.dismissMenu()) {
+        e.preventDefault();
+        return;
       }
 
       // Match against registered shortcuts
@@ -141,25 +135,23 @@
         if (!shortcut.shift && isShift && !shortcut.shiftOptional) continue;
         if (shortcut.alt && !isAlt) continue;
         if (!shortcut.alt && isAlt) continue;
-
-        const matchKey = shortcut.key === keyLower || shortcut.key === e.key || shortcut.key === e.code;
+        // Named keys match on their code too: 'Space' is e.key ' '
+        const matchKey = shortcut.key === keyLower || shortcut.key === e.key || shortcut.key === e.code.toLowerCase();
         if (!matchKey) continue;
-
         // Modal guard: allow only explicit modal-whitelisted shortcuts
         if (inModal && !shortcut.allowInModal) return;
-
         // Editing guard: allow modal-whitelisted shortcuts even if a field has focus
         if (isEditing && !shortcut.allowInModal) return;
-
-        const inTree = !inModal && !!e.target.closest('#operations-tree, #scene-tree-list, #operations-bucket-list');
+        // Every app's trees carry the ARIA role while they hold rows
+        const inTree = !inModal && !!e.target.closest('[role="tree"]');
         const inForm = !inModal && !!e.target.closest('.property-field');
         const isArrowKey = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key);
         if ((inTree || inForm) && isArrowKey) return;
         if (inTree && !shortcut.allowInTree) return;
-
         const isTypeable = !isMod && !isAlt && (e.key.length === 1 || ['Delete', 'Backspace', 'Enter', ' '].includes(e.key));
         if (inForm && isTypeable) return;
-
+        // Space and Enter belong to a focused button or link: it acts on them itself
+        if (!inModal && (e.key === ' ' || e.key === 'Enter') && e.target.closest('button, a[href], summary, [role="button"], [role="menuitem"]')) return;
         e.preventDefault();
         shortcut.callback(e);
         return;

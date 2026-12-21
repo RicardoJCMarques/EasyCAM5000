@@ -15,8 +15,6 @@
 (function() {
   'use strict';
 
-  const D = window.CAMConfig.defaults;
-
   class BaseOperationPanel extends EventEmitter {
     constructor(ui) {
       super();
@@ -287,7 +285,7 @@
       // Debounced auto-save
       if (result.success) {
         clearTimeout(this.changeTimeout);
-        this.changeTimeout = setTimeout(() => this.saveCurrentState(), D.ui.timing.propertyDebounce);
+        this.changeTimeout = setTimeout(() => this.saveCurrentState(), window.CAMConfig.defaults.ui.timing.propertyDebounce);
       }
     }
 
@@ -416,16 +414,19 @@
         const { plans, warnings, metrics } = await this.ui.ctrl.computeToolpaths(operationId, { optimize: params.optimizeToolpath !== false });
         if (!plans.length) return {
           success: false,
+          notes: warnings,
           message: i18n.t('messages.toolpaths.noMotion'),
           status: 'warning'
         };
-        const mins = Math.floor(metrics.estimatedTime / 60);
-        const secs = Math.floor(metrics.estimatedTime % 60);
         return {
           success: true,
           status: warnings.length > 0 ? 'warning' : 'success',
           notes: warnings,
-          message: i18n.t('messages.toolpaths.calculated', {count: plans.length, time: `${mins}:${String(secs).padStart(2, '0')}`, distance: metrics.totalDistance.toFixed(0)})
+          message: i18n.t('messages.toolpaths.calculated', {
+            count: plans.length,
+            time: UIControls.formatDuration(metrics.estimatedTime),
+            distance: metrics.totalDistance.toFixed(0)
+          })
         };
       } catch (e) {
         console.error(`[BaseOperationPanel] Toolpath calculation failed for ${operationId}:`, e);
@@ -451,9 +452,11 @@
       const summary = document.createElement('div');
       summary.className = 'summary-line';
       if (tp?.plans?.length) {
-        const mins = Math.floor(tp.metrics.estimatedTime / 60);
-        const secs = Math.floor(tp.metrics.estimatedTime % 60);
-        summary.innerHTML = i18n.html('panels.operation.output.summary', { count: tp.plans.length, time: `${mins}:${String(secs).padStart(2, '0')}`, distance: tp.metrics.totalDistance.toFixed(0) });
+        summary.innerHTML = i18n.html('panels.operation.output.summary', {
+          count: tp.plans.length,
+          time: UIControls.formatDuration(tp.metrics.estimatedTime),
+          distance: tp.metrics.totalDistance.toFixed(0)
+        });
       } else {
         summary.innerHTML = `<strong>${i18n.html('panels.operation.output.none')}</strong>`;
       }
@@ -495,26 +498,31 @@
       );
     }
 
-    /** Adds a depth warning to a successful result's notes, if there is one. */
+    /** Adds the depth notes to a successful result's: how far a drill's point goes, and a cut past the machine's floor. */
     withDepthWarning(result, operation, params) {
-      if (!result?.success) return result;
-      const warning = this.checkDepthLimits(operation, params);
-      if (!warning) return result;
-      return { ...result, status: 'warning', notes: [...(result.notes ?? []), warning] };
+      // 3D ops own their depths
+      if (!result?.success || params.cutDepth == null) return result;
+      const point = operation.type === 'drill' ? this.core.pipelineContext.drillPointReach(operation, params) : 0;
+      const warning = this.checkDepthLimits(operation, params, point);
+      const notes = [];
+      if (point > 0) notes.push({ key: 'messages.drill.pointDepth', values: { depth: point.toFixed(2) } });
+      if (warning) notes.push(warning);
+      if (notes.length === 0) return result;
+      return { ...result, status: warning ? 'warning' : result.status, notes: [...(result.notes ?? []), ...notes] };
     }
 
     /**
-     * cutDepth against the machine's configured floor. The only other
+     * The deepest cut against the machine's configured floor. The only other
      * check is BasePostProcessor.validateCommand, which runs per command
      * at emission and reaches the user after the file is written.
+     * @param {number} [point=0] - mm a drill's point goes past cutDepth
      * @returns {Object|null} message descriptor
      */
-    checkDepthLimits(operation, params) {
-      if (params.cutDepth == null) return null;
-      // 3D ops own their depths
+    checkDepthLimits(operation, params, point = 0) {
+      if (params.cutDepth == null) return null; // 3D ops own their depths
       const maxSafe = this.core.settings?.machine?.heights?.maxSafeDepth;
       if (typeof maxSafe !== 'number') return null;
-      const deepestZ = this.core.pipelineContext.resolveSurfaceZ(operation) - Math.abs(params.cutDepth);
+      const deepestZ = this.core.pipelineContext.resolveSurfaceZ(operation) - Math.abs(params.cutDepth) - point;
       if (deepestZ < maxSafe) return { key: 'messages.operations.depthWarning', values: { z: deepestZ.toFixed(2), max: maxSafe } };
       return null;
     }
@@ -740,11 +748,7 @@
     // ────────────────────────────────────────────────────────────────────
 
     debug(message, data = null) {
-      if (D.debug.enabled) {
-        data !== null
-          ? console.log(`[${this.constructor.name}] ${message}`, data)
-          : console.log(`[${this.constructor.name}] ${message}`);
-      }
+      DebugLog.log('BaseOperationPanel', message, data);
     }
   }
 

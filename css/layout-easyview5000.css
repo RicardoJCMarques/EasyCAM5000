@@ -1,0 +1,231 @@
+/*!
+ * @file        css/layout-easyview5000.css
+ * @description EasyView5000 layout - program sidebar, 3D view and playback bar, tool details, and the move palette
+ * @author      Eltryus - Ricardo Marques
+ * @copyright   2025-2026 Eltryus - Ricardo Marques
+ * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
+ *
+ * SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* PROGRAM */
+.program-info {
+  margin-bottom: var(--spacing-md);
+}
+
+.program-info .stats-display {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.program-info .stat-item {
+  gap: var(--spacing-md);
+  min-width: 0;
+}
+
+.program-info .stat-value {
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.program-info-empty, .section-empty {
+  margin: 0;
+  color: var(--color-text-hint);
+  font-size: var(--font-size-sm);
+}
+
+/* SOURCE BADGES - where a value the user did not set came from */
+.field-source {
+  margin-left: var(--spacing-xs);
+  padding: 0 var(--spacing-xs);
+  border-radius: var(--radius);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-tertiary);
+  white-space: nowrap;
+}
+
+.stock-view-fields:not(:empty) {
+  margin-bottom: var(--spacing-md);
+  padding-bottom: var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+#stock-fit-btn {
+  margin-top: var(--spacing-sm);
+}
+
+/* STOCK - the margins in pairs, an axis to a line */
+.stock-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--spacing-sm);
+}
+
+.stock-fields > .section-empty {
+  grid-column: 1 / -1;
+}
+
+/* RENDERING - the move toggles sit under Show Toolpaths */
+.move-toggles {
+  padding-left: var(--spacing-lg);
+}
+
+/* COMMANDS - the section grows from a zero basis: an auto one is the height of the whole program, which makes the sidebar scroll instead of the list */
+.commands-section {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 16rem;
+  border-bottom: 0;
+}
+
+.command-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs) var(--spacing-md);
+}
+
+/* The shared number-input rule (width: 100%) outranks a lone class */
+.command-tools .command-goto {
+  flex: 0 0 6.5rem;
+  width: 6.5rem;
+}
+
+/* VIEW - the 3D view over the playback bar */
+.view-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.view-stage .canvas-container {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
+
+.view-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.view-empty[hidden] {
+  display: none;
+}
+
+.view-empty-card {
+  max-width: 22rem;
+  padding: var(--spacing-lg);
+  text-align: center;
+  pointer-events: auto;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-bg-secondary) 92%, transparent);
+  border: 1px solid var(--color-border-primary);
+  box-shadow: var(--shadow-md);
+}
+
+.view-empty-card strong {
+  display: block;
+  margin-bottom: var(--spacing-xs);
+  font-size: var(--font-size-base);
+  color: var(--color-text-primary);
+}
+
+.view-empty-card p {
+  margin: 0 0 var(--spacing-md);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* WELCOME - a drop zone and a paste box for programs, and the footer carries the quickstart's checkbox and button */
+.welcome-intro {
+  margin: 0;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.quickstart-drop-zone[data-op-type="program"] {
+  border-color: var(--color-accent-primary);
+}
+
+.quickstart-drop-zone[data-op-type="program"] svg, .quickstart-drop-zone[data-op-type="program"] .zone-label {
+  color: var(--color-accent-primary);
+}
+
+#welcome-paste {
+  resize: none;
+  text-align: center;
+}
+
+#welcome-modal .welcome-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm) var(--spacing-md);
+}
+
+/* TOOL DETAILS */
+.modal--tool-details {
+  max-width: min(1000px, 96vw);
+}
+
+.modal--tool-details .modal-body {
+  overflow-x: auto;
+}
+.tool-details-table {
+  width: 100%;
+  margin-top: var(--spacing-md);
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.tool-details-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+.tool-details-table td {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-bottom: 1px solid var(--color-border-secondary, var(--color-border-primary));
+}
+
+.tool-details-table select, .tool-details-table input {
+  width: 100%;
+  min-width: 4.5rem;
+}
+
+.tool-details-table select {
+  min-width: 9rem;
+}
+
+.tool-details-table input:disabled {
+  opacity: 0.4;
+}
+
+.tool-details-number {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--color-text-primary);
+}
+
+.tool-details-source {
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}

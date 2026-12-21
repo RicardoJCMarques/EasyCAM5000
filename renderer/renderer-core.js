@@ -706,10 +706,7 @@
     }
 
     debug(message, data = null) {
-      if (debugState.enabled) {
-        data ? console.log(`[RendererCore] ${message}`, data)
-             : console.log(`[RendererCore] ${message}`);
-      }
+      DebugLog.log('RendererCore', message, data);
     }
   }
 

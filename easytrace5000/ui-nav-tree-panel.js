@@ -625,18 +625,18 @@
     // ────────────────────────────────────────────────────────────────────
 
     /**
-     * Begins cycling the highlight across loaded file nodes (if no file has been selected yet).
+     * Points a new user at the loaded file nodes until one is selected:
+     * cycles from node to node, or holds a static outline on the first
+     * node under prefers-reduced-motion (WCAG 2.2.2).
      */
     startSuggestionCycle() {
       if (this.suggestionDismissed || this.suggestionInterval) return;
-      // Auto-updating motion with no stop control (WCAG 2.2.2). Users who
-      // asked for less motion get none.
-      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-        this.dismissSuggestion();
-        return;
-      }
       const nodes = this.getHighlightableNodes();
       if (nodes.length === 0) return;
+      if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        nodes[0].classList.add('onboarding-highlight');
+        return;
+      }
       this.highlightIndex = -1;
       this.cycleHighlight();
       this.suggestionInterval = setInterval(() => this.cycleHighlight(), 3250);

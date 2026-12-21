@@ -12,9 +12,6 @@
 (function() {
   'use strict';
 
-  const D = window.CAMConfig.defaults;
-  const debugState = D.debug;
-
   class PrimitiveRenderer {
     constructor(core) {
       this.core = core;
@@ -394,11 +391,7 @@
               path.moveTo(contour.points[0].x, contour.points[0].y);
               for (const arc of arcs) {
                 for (let i = idx + 1; i <= arc.startIndex; i++) path.lineTo(contour.points[i].x, contour.points[i].y);
-                if (arc.sweepAngle !== undefined) {
-                  path.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.startAngle + arc.sweepAngle, arc.sweepAngle < 0);
-                } else {
-                  path.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.endAngle, arc.clockwise);
-                }
+                this.arcSubpath(path, arc);
                 idx = arc.endIndex;
               }
               if (idx !== 0 || arcs.length === 0) {
@@ -416,7 +409,7 @@
       } else if (primitive.type === 'rectangle') {
         path.rect(primitive.position.x, primitive.position.y, primitive.width, primitive.height);
       } else if (primitive.type === 'arc') {
-        path.arc(primitive.center.x, primitive.center.y, primitive.radius, primitive.startAngle, primitive.endAngle, primitive.clockwise);
+        this.arcSubpath(path, primitive);
       } else if (primitive.type === 'obround') {
         this.obroundSubpath(path, primitive);
       }
@@ -450,11 +443,7 @@
                   for (let i = currentIndex + 1; i <= arc.startIndex; i++) {
                     this.ctx.lineTo(contour.points[i].x, contour.points[i].y);
                   }
-                  if (void 0 !== arc.sweepAngle) {
-                    this.ctx.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.startAngle + arc.sweepAngle, arc.sweepAngle < 0);
-                  } else {
-                    this.ctx.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.endAngle, arc.clockwise);
-                  }
+                  this.arcSubpath(this.ctx, arc);
                   currentIndex = arc.endIndex;
                 }
                 if (0 !== currentIndex || 0 === sortedArcs.length) {
@@ -476,7 +465,7 @@
       } else if (primitive.type === "rectangle") {
         this.ctx.rect(primitive.position.x, primitive.position.y, primitive.width, primitive.height);
       } else if (primitive.type === "arc") {
-        this.ctx.arc(primitive.center.x, primitive.center.y, primitive.radius, primitive.startAngle, primitive.endAngle, primitive.clockwise);
+        this.arcSubpath(this.ctx, primitive);
       } else if (primitive.type === "obround") {
         this.obroundSubpath(this.ctx, primitive);
       }
@@ -557,8 +546,7 @@
 
     renderArc(primitive, fillColor, strokeColor) {
       this.ctx.beginPath();
-      this.ctx.arc(primitive.center.x, primitive.center.y, primitive.radius,
-        primitive.startAngle, primitive.endAngle, primitive.clockwise);
+      this.arcSubpath(this.ctx, primitive);
       if (primitive.properties?.fill) {
         this.ctx.closePath();
         this.ctx.fillStyle = fillColor;
@@ -570,24 +558,24 @@
     }
 
     /**
+     * An arc into any path sink, by the geometry rule; ctx and Path2D share arc(). The canvas
+     * is Y-flipped, so a negative (clockwise) sweep draws anticlockwise.
+     */
+    arcSubpath(sink, arc) {
+      const sweep = GeometryTessellation.sweepOf(arc);
+      sink.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.startAngle + sweep, sweep < 0);
+    }
+
+    /**
      * Obround (stadium) outline into any path sink; ctx and Path2D
-     * share moveTo/lineTo/arc/closePath.
-     * TODO(obround-rotation) - ObroundPrimitive is {position,width,height}
-     * with no angle, so a rotated pad cannot be represented at all.
+     * share moveTo/lineTo/arc/closePath. CCW: start cap from pA, then
+     * the end cap from pC.
      */
     obroundSubpath(sink, primitive) {
-      const x = primitive.position.x;
-      const y = primitive.position.y;
-      const w = primitive.width;
-      const h = primitive.height;
-      const r = Math.min(w, h) / 2;
-      if (w > h) {
-        sink.arc(x + r, y + r, r, Math.PI / 2, -Math.PI / 2, false);
-        sink.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2, false);
-      } else {
-        sink.arc(x + r, y + r, r, Math.PI, 0, false);
-        sink.arc(x + r, y + h - r, r, 0, Math.PI, false);
-      }
+      const f = GeometryPoints.obroundFrame(primitive);
+      const axis = Math.atan2(f.uy, f.ux);
+      sink.arc(f.start.x, f.start.y, f.radius, axis + Math.PI / 2, axis + 3 * Math.PI / 2, false);
+      sink.arc(f.end.x, f.end.y, f.radius, axis - Math.PI / 2, axis + Math.PI / 2, false);
       sink.closePath();
     }
 
@@ -634,7 +622,7 @@
         this.ctx.strokeStyle = accentColor;
         this.ctx.lineWidth = this.cfg.stroke.reconstructed * fc.invScale;
         this.ctx.beginPath();
-        this.ctx.arc(primitive.center.x, primitive.center.y, primitive.radius, primitive.startAngle, primitive.endAngle, primitive.clockwise);
+        this.arcSubpath(this.ctx, primitive);
         this.ctx.stroke();
       } else if (primitive.type === 'path') {
         this.ctx.strokeStyle = primColors.reconstructedPath;
@@ -660,9 +648,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[PrimitiveRenderer] ${message}`, data)
-           : console.log(`[PrimitiveRenderer] ${message}`);
+      DebugLog.log('PrimitiveRenderer', message, data);
     }
   }
 

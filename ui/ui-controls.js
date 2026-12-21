@@ -58,83 +58,67 @@
     init(renderer) {
       this.renderer = renderer;
       this.setupVisualizationToggles();
-      UIControls.setupVizPanelButton();
+    }
+
+    /** The verbose-debug flag, which needs no view: the shell binds it before any mounts. */
+    bindDebugToggle() {
+      const toggle = document.getElementById('debug-log-toggle');
+      if (!toggle) return;
+      toggle.checked = debugState.enabled;
+      toggle.addEventListener('change', () => {
+        debugState.enabled = toggle.checked;
+        this.ui.statusManager.renderLog();
+      });
     }
 
     // ────────────────────────────────────────────────────────────────────
     // Visualization Toggles (instance - needs renderer + ui)
     // ────────────────────────────────────────────────────────────────────
 
+    /**
+     * The boxes of the viz panel, and of any panel marked data-viz-controls, as their markup
+     * describes them: data-option is the renderer option a box sets, data-dependency names a box
+     * it needs on (it is disabled, and cleared, while that one is off) and data-excludes names a
+     * box it turns off. What else a change does is the UI's: onVizToggle.
+     */
     setupVisualizationToggles() {
       if (!this.renderer) return;
-      const vizControls = document.getElementById('viz-controls');
-      if (!vizControls) return;
-      // Set Initial State
-      // Iterate over all checkboxes with a [data-option]
-      vizControls.querySelectorAll('input[type="checkbox"][data-option]').forEach(el => {
-        const option = el.dataset.option;
-        if (option && renderingOptions[option] !== undefined) {
-          el.checked = renderingOptions[option];
-          this.renderer.setOptions({ [option]: renderingOptions[option] });
-        }
-      });
-      // Set initial disabled state for dependent toggles
-      const fuseToggle = document.getElementById('fuse-geometry');
-      const prepToggle = document.getElementById('show-preprocessed');
-      const arcToggle = document.getElementById('enable-arc-reconstruction');
-      if (fuseToggle) {
-        if (prepToggle) prepToggle.disabled = !fuseToggle.checked;
-        if (arcToggle) arcToggle.disabled = !fuseToggle.checked;
+      const hosts = [...document.querySelectorAll('#viz-controls, [data-viz-controls]')];
+      const boxes = hosts.flatMap((host) => [
+        ...host.querySelectorAll('input[type="checkbox"][data-option]'),
+      ]);
+      for (const box of boxes) {
+        const option = box.dataset.option;
+        if (renderingOptions[option] === undefined) continue;
+        box.checked = renderingOptions[option];
+        this.renderer.setOptions({ [option]: box.checked });
       }
-      // Global verbose-debug flag
-      const debugLogToggle = document.getElementById('debug-log-toggle');
-      if (debugLogToggle) debugLogToggle.checked = debugState.enabled;
-      // Attach Single Event Listener
-      vizControls.addEventListener('change', async e => {
-        const el = e.target;
-        if (el.tagName !== 'INPUT' || el.type !== 'checkbox') return;
-        const isChecked = el.checked;
-        const option = el.dataset.option;
-        const action = el.dataset.action;
-        const dependencyId = el.dataset.dependency;
-        // Handle Dependencies
-        if (dependencyId) {
-          const depEl = document.getElementById(dependencyId);
-          if (depEl && !depEl.checked) {
-            el.checked = false;
-            this.ui.setStatus(i18n.t('messages.view.enableFirst', { option: depEl.labels?.[0]?.textContent || dependencyId }), 'warning');
-            return;
-          }
+      for (const box of boxes) {
+        if (box.dataset.dependency) {
+          box.disabled = !document.getElementById(box.dataset.dependency).checked;
         }
-        // Preprocessed view and arc reconstruction exclude each other.
-        if (option === 'showPreprocessed' && isChecked && arcToggle?.checked) {
-          arcToggle.checked = false;
-          this.renderer.setOptions({ enableArcReconstruction: false });
+      }
+      const clear = (box) => {
+        box.checked = false;
+        this.renderer.setOptions({ [box.dataset.option]: false });
+      };
+      const onChange = async (e) => {
+        const box = e.target;
+        // The debug toggle and EasyShape's filters have listeners of their own
+        if (!boxes.includes(box)) return;
+        if (box.checked && box.dataset.excludes) {
+          const other = document.getElementById(box.dataset.excludes);
+          if (other.checked) clear(other);
         }
-        if (option === 'enableArcReconstruction' && isChecked && prepToggle?.checked) {
-          prepToggle.checked = false;
-          this.renderer.setOptions({ showPreprocessed: false });
+        for (const dependent of boxes) {
+          if (dependent.dataset.dependency !== box.id) continue;
+          dependent.disabled = !box.checked;
+          if (!box.checked) clear(dependent);
         }
-        if (option === 'fuseGeometry') {
-          if (prepToggle) prepToggle.disabled = !isChecked;
-          if (arcToggle) arcToggle.disabled = !isChecked;
-        }
-
-        if (option) this.renderer.setOptions({ [option]: isChecked });
-        if (action === 'toggle-debug') {
-          D.debug.enabled = isChecked;
-          this.ui.statusManager.renderLog();
-        } else if (action === 'update') {
-          // Full re-process and redraw (fusion, offsets)
-          if (option === 'fuseGeometry' && !isChecked) {
-            this.renderer.setOptions({ showPreprocessed: false, enableArcReconstruction: false });
-            if (prepToggle) prepToggle.checked = false;
-            if (arcToggle) arcToggle.checked = false;
-          }
-          if (option === 'fuseGeometry' || option === 'enableArcReconstruction') this.ui.core.geometryProcessor.clearCachedStates();
-          await this.ui.rebuildLayers();
-        }
-      });
+        this.renderer.setOptions({ [box.dataset.option]: box.checked });
+        await this.ui.onVizToggle(box.dataset.option, box.dataset.action);
+      };
+      for (const host of hosts) host.addEventListener('change', onChange);
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -398,6 +382,121 @@
         }
       }
       return files;
+    }
+
+    /**
+     * A duration as h:mm:ss, or m:ss under an hour.
+     * @param {number} seconds
+     * @returns {string}
+     */
+    static formatDuration(seconds) {
+      const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+      const h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), s = total % 60;
+      const pad = value => String(value).padStart(2, '0');
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    }
+
+    /**
+     * A coordinate or length as the readouts write it, to the configured decimals.
+     * @param {number} value - mm, or degrees on a rotary axis
+     * @returns {string} '-' for a value that is not a finite number
+     */
+    static formatCoordinate(value) {
+      return Number.isFinite(value) ? value.toFixed(D.geometry.decimals.coordinates) : '-';
+    }
+
+    /**
+     * The language and theme pickers. Choices from custom files come first,
+     * each marked Custom, then the shipped ones. A choice that loads a file
+     * holds its picker until the file lands; a failure is reported and the
+     * picker goes back to the choice in use.
+     * @param {BaseAppUI} ui - reports a failed load
+     * @param {{language?: ?HTMLSelectElement, theme?: ?HTMLSelectElement}} selects
+     */
+    static bindPreferencePickers(ui, { language = null, theme = null }) {
+      const hold = async (select, apply, failureKey) => {
+        const option = select.selectedOptions[0];
+        const label = option.textContent;
+        option.textContent = i18n.t('common.loading');
+        select.disabled = true;
+        const applied = await apply(select.value).then(result => result !== false, error => {
+          console.error('[UIControls] Preference change failed:', error);
+          ui.setStatus(i18n.t(failureKey, { error }), 'error');
+          return false;
+        });
+        option.textContent = label;
+        select.disabled = false;
+        select.focus();
+        return applied;
+      };
+      const fill = (select, choices, current) => {
+        const option = ({ value, label, shipped }) => new Option(shipped ? label : i18n.t('devices.maturity.custom.label', { name: label }), value, false, value === current);
+        select.replaceChildren(...choices.filter(choice => !choice.shipped).map(option), ...choices.filter(choice => choice.shipped).map(option));
+      };
+      if (language) {
+        fill(language, i18n.available().map(([value, label]) => ({ value, label, shipped: i18n.isShipped(value) })), i18n.locale);
+        // Every shipped language names itself in its own script: lang lets the
+        // browser pick its font and a screen reader its voice, and dir=auto
+        // runs a right-to-left name right to left in the open list.
+        for (const option of language.options) {
+          option.dir = 'auto';
+          if (i18n.isShipped(option.value)) option.lang = option.value;
+        }
+        language.onchange = async () => {
+          if (!(await hold(language, value => i18n.setLocale(value), 'messages.language.loadFailed'))) language.value = i18n.locale;
+        };
+      }
+      if (theme) {
+        fill(theme, window.ThemeLoader.list().map(({ id, label }) => ({
+          value: id,
+          label: label != null ? i18n.format(label) : i18n.t(['params', 'theme', 'options', id]),
+          shipped: window.ThemeLoader.builtIn.has(id)
+        })), window.ThemeLoader.currentTheme);
+        theme.onchange = async () => {
+          if (!(await hold(theme, value => window.ThemeLoader.applyTheme(value), 'messages.theme.loadFailed'))) theme.value = window.ThemeLoader.currentTheme;
+        };
+      }
+    }
+
+    /**
+     * A drop zone: a click, Enter or Space opens its file input, and files
+     * dropped on it or picked go to onFiles. Its drops stop at the zone, so
+     * the page's own drop target never sees them. Bound through properties,
+     * so binding again replaces the handlers.
+     * @param {HTMLElement} zone - holds an input[type="file"]
+     * @param {(files: File[]) => void} onFiles
+     */
+    static bindDropZone(zone, onFiles) {
+      const input = zone.querySelector('input[type="file"]');
+      zone.onclick = e => {
+        if (e.target !== input) input.click();
+      };
+      zone.onkeydown = e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        input.click();
+      };
+      input.onchange = () => {
+        const files = [...input.files];
+        input.value = '';
+        if (files.length > 0) onFiles(files);
+      };
+      zone.ondragover = e => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.add('dragging');
+      };
+      zone.ondragleave = () => zone.classList.remove('dragging');
+      zone.ondrop = async e => {
+        if (!e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        zone.classList.remove('dragging');
+        // filesFromDrop reads the DataTransfer before this handler yields
+        const files = await UIControls.filesFromDrop(e.dataTransfer);
+        if (files.length > 0) onFiles(files);
+      };
     }
 
     /** Expands a specific collapsible section by header selector. */

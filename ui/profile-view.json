@@ -1,0 +1,143 @@
+{
+  "_projectInfo": {
+    "file": "ui/profile-view.json",
+    "description": "EasyView5000 profile",
+    "author": "Eltryus - Ricardo Marques",
+    "see": "https://github.com/RicardoJCMarques/EasyCAM5000",
+    "license": "AGPL-3.0-or-later",
+    "copyright": "Copyright (C) 2025-2026 Eltryus - Ricardo Marques"
+  },
+  "meta": {
+    "app": "EasyView5000",
+    "version": "0.1"
+  },
+  "intake": {
+    "formats": {
+      "gcode": "program"
+    },
+    "customFiles": ["theme", "language"]
+  },
+  "ui": {
+    "layers3d": ["program"],
+    "shortcuts": [
+      { "combo": "Space", "action": "togglePlay" },
+      { "combo": "s", "action": "stop" },
+      { "combo": "ArrowLeft", "action": "stepBack", "allowInTree": false },
+      { "combo": "ArrowRight", "action": "stepForward", "allowInTree": false },
+      { "combo": ",", "action": "stepBack" },
+      { "combo": ".", "action": "stepForward" },
+      { "combo": "ctrl+ArrowLeft", "action": "toStart", "mod": true },
+      { "combo": "ctrl+ArrowRight", "action": "toEnd", "mod": true },
+      { "combo": "End", "action": "toEnd" }
+    ]
+  },
+  "machineParameters": {
+    "machine.speeds.rapidFeed": { "category": "motion" },
+    "machine.speeds.maxFeed": { "type": "number", "category": "motion", "unit": "mm/min", "min": 1, "step": 100 },
+    "machine.motion.acceleration": { "type": "number", "category": "motion", "unit": "mm/s²", "min": 0, "step": 50 },
+    "machine.motion.junctionDeviation": { "type": "number", "category": "motion", "unit": "mm", "min": 0, "step": 0.005 },
+    "machine.motion.lookahead": { "type": "number", "category": "motion", "unit": "blocks", "min": 0, "step": 1 },
+    "machine.motion.dwellUnit": { "type": "select", "category": "motion", "options": [{ "value": "s" }, { "value": "ms" }] },
+    "simulation.stockMode": { "type": "select", "category": "stockView", "options": [{ "value": "off" }, { "value": "ghost" }, { "value": "solid" }] },
+    "simulation.stockMaterial": { "type": "select", "category": "stockView", "options": [{ "value": "auto" }, { "value": "plain" }, { "value": "pcb" }, { "value": "wood" }, { "value": "aluminium" }] },
+    "simulation.stockDetail": { "type": "select", "category": "stockView", "options": [{ "value": "low" }, { "value": "medium" }, { "value": "high" }] }
+  },
+  "parameters": {
+    "_comment_rotary": "Per program, resolved from the program's records, its comments and its moves; edits last while the program is open",
+    "rotaryRoute": {
+      "type": "select",
+      "category": "rotary",
+      "default": "off",
+      "options": [
+        { "value": "off" },
+        { "value": "a-word" },
+        { "value": "a-linear" },
+        { "value": "wrapped-linear" }
+      ]
+    },
+    "rotaryAxis": {
+      "type": "select",
+      "category": "rotary",
+      "default": "x",
+      "conditional": "rotaryRoute:a-word,a-linear",
+      "options": [
+        { "value": "x" },
+        { "value": "y" }
+      ]
+    },
+    "rotaryAxisZ": {
+      "type": "number",
+      "category": "rotary",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "rotaryRoute:a-word,a-linear,wrapped-linear"
+    },
+    "rotaryAxisOffset": {
+      "type": "number",
+      "category": "rotary",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "rotaryRoute:a-word,a-linear,wrapped-linear"
+    },
+    "rotaryBlankDiameter": {
+      "type": "number",
+      "category": "rotary",
+      "unit": "mm",
+      "min": 0.1,
+      "step": 0.5,
+      "nullable": true,
+      "conditional": "rotaryRoute:a-word,a-linear,wrapped-linear"
+    },
+    "_comment_stock": "Per program: mm of stock past the cuts' reach on each side, positive adding stock and negative trimming it into the cuts; stockShape is derived (box, cylinderX or cylinderY) and only drives the conditionals",
+    "stockMinX": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box,cylinderX"
+    },
+    "stockMaxX": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box,cylinderX"
+    },
+    "stockMinY": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box,cylinderY"
+    },
+    "stockMaxY": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box,cylinderY"
+    },
+    "stockMinZ": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box"
+    },
+    "stockMaxZ": {
+      "type": "number",
+      "category": "stock",
+      "unit": "mm",
+      "step": 0.1,
+      "nullable": true,
+      "conditional": "stockShape:box"
+    }
+  }
+}

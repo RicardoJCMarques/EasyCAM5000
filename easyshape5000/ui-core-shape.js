@@ -1,6 +1,6 @@
 /*!
  * @file        easyshape5000/ui-core-shape.js
- * @description EasyShape5000 UI orchestrator. Extends BaseAppUI for shared
+ * @description EasyShape5000 UI orchestrator. extends BaseCamUI for shared
  *              renderer, viewport, status, controls, and theme logic.
  *              Adds shape-specific panels, layers, overlays, and transforms.
  * @author      Eltryus - Ricardo Marques
@@ -14,7 +14,7 @@
 (function() {
   'use strict';
 
-  class EasyShapeUI extends BaseAppUI {
+  class EasyShapeUI extends BaseCamUI {
     constructor(ctrl) {
       super(ctrl);
       this.shapeOperationPanel = null;
@@ -33,22 +33,28 @@
     // Initialization
     // ────────────────────────────────────────────────────────────────────
 
-    async init() {
-      try {
-        await this.initShared();
-        this.initTreePanel();
-        this.initOperationsPanel();
-        this.initOpTypeTabs();
-        this.initShapeOperationPanel();
-        this.initVizFilters();
-        this.setupTransformFields();
-        this.debug('EasyShapeUI initialized');
-        return true;
-      } catch (error) {
-        console.error('UI initialization failed:', error);
-        this.setStatus(i18n.t('messages.view.uiInitFailed', { error }), 'error');
-        return false;
-      }
+    /**
+     * The scene tree, the operations list and its tabs, the operation panel, the viz filters,
+     * the transform fields and the stock panel.
+     */
+    initViews() {
+      super.initViews();
+      this.initTreePanel();
+      this.initOperationsPanel();
+      this.initOpTypeTabs();
+      this.initShapeOperationPanel();
+      this.initVizFilters();
+      this.setupTransformFields();
+      const ctrl = this.ctrl;
+      ctrl.selection.addChangeListener(() => this.onSelectionChanged());
+      // Stock: the origin fields and buttons, and Fit to Object
+      this.bindOriginFields('stock-x-offset', 'stock-y-offset');
+      const onClick = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
+      onClick('apply-stock', () => this.commitOrigin());
+      onClick('reset-stock', () => this.revertOrigin());
+      onClick('stock-center-btn', () => ctrl.placeOrigin('center'));
+      onClick('stock-bottom-left-btn', () => ctrl.placeOrigin('bottom-left'));
+      onClick('stock-fit-btn', () => ctrl.fitStock());
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -79,6 +85,7 @@
           const topLevel = ctrl.getTopLevelActionableIds(ids);
           if (topLevel.length === 0) return;
           ctrl.history.record(new TranslateCommand(topLevel, dx, dy));
+          ctrl.afterMutation();
         },
         syncInspector: () => this.syncTransformFromSelection(),
         createPanZoomTool: () => new PanZoomTool({ allowedButtons: [1, 2], cursor: 'grabbing' })
@@ -275,7 +282,15 @@
         }
       });
       this.opsPanel.on('stageCleared', () => this.rebuildLayers());
-      this.opsPanel.on('bucketRemoved', () => this.rebuildLayers());
+      this.opsPanel.on('bucketRemoved', ({ bucketId }) => {
+        if (this.shapeOperationPanel?.currentBucket?.id === bucketId) {
+          this.shapeOperationPanel.clearProperties();
+          const form = document.getElementById('operation-form-container');
+          if (form) form.innerHTML = '';
+          this.onSelectionChanged();
+        }
+        this.rebuildLayers();
+      });
       this.opsPanel.on('bucketRestored', () => this.rebuildLayers());
     }
 
@@ -599,9 +614,7 @@
       const prim = new PathPrimitive([{
         points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }, { x, y }],
         isHole: false, nestingLevel: 0, parentId: null, arcSegments: [], curveIds: []
-      }], {
-        stroke: true, fill: false, strokeWidth: 0.5, polarity: 'dark', isStock: true
-      });
+      }], { stroke: true, fill: false, strokeWidth: 0.5, polarity: 'dark' });
       this.renderer.addLayer(window.LayerNaming.stock(), [prim], { type: 'stock', visible: true, isStock: true, zIndex: this.getLayerZIndex('stock') });
     }
 
@@ -755,7 +768,7 @@
 
     onSelectionChanged() {
       if (this.ctrl.selection.size() === 0) {
-        this.setPanelState('no-selection');
+        this.setPanelState(this.ctrl.scene.shapeCount() === 0 ? 'no-svg' : 'no-selection');
         this.navScenePanel?.updateSelectionHighlights(new Set());
         this.updateOpTypeTabsForSelection();
         this.renderer?.render();
@@ -811,7 +824,7 @@
       }
       // A focused field shows on the model in 3D what a positive value does: an arrow out of
       // it along the axis an offset moves it on, or around it about the axis a rotation turns.
-      // TODO(transform-preview): scale and mirror could preview their edit the same way. Maybe with some transparency.
+      // TODO(transform-preview) - scale and mirror could preview their edit the same way. Maybe with some transparency.
       for (const [id, kind, axis] of [
         ['shape-x', 'offset', 'x'],
         ['shape-y', 'offset', 'y'],
@@ -923,7 +936,7 @@
         rotationY: t.rotationY,
         scaleX: t.scaleX,
         scaleY: t.scaleY,
-        // REVIEW - Where's scaleZ?
+        // REVIEW - Where's scaleZ? TODO - Decide the meaning first: mesh height before tilt, or world Z. In the radial scene it changes radius, so sections turn elliptical. Relief already has reliefDepth.
         rotationCenter: t.rotationCenter ?? null,
         radialX: t.radialX,
         radialY: t.radialY,

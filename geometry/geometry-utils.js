@@ -14,10 +14,8 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
   const EPSILON = C.precision.epsilon;
-  const debugState = D.debug;
 
   const GeometryUtils = {
     /**
@@ -30,7 +28,6 @@
      * Both tolerances scale off the tessellation step 2*PI*r/N, never off
      * precision.coordinate - the quantization grid is an order of magnitude
      * finer than the chord, so a coordinate-scaled bound can never be met.
-     *
      * Works on an open ring (last point one chord from the first) and on an
      * explicitly closed one (last point duplicating the first).
      */
@@ -162,6 +159,7 @@
           const mockArc = {
             type: 'arc', radius: arc.radius, center: arc.center, clockwise: arc.clockwise,
             startAngle: arc.startAngle, endAngle: arc.endAngle,
+            sweepAngle: arc.sweepAngle,
             startPoint: p1, endPoint: endPt,
             properties: { polarity: 'dark' }
           };
@@ -336,6 +334,7 @@
           const mockArc = {
             type: 'arc', radius: arc.radius, center: arc.center, clockwise: arc.clockwise,
             startAngle: arc.startAngle, endAngle: arc.endAngle,
+            sweepAngle: arc.sweepAngle,
             startPoint: p1, endPoint: endPt,
             properties: { polarity: 'dark' }
           };
@@ -367,142 +366,66 @@
     },
 
     /**
-     * Converts an arc to a polygon, returning a structured
-     * object containing points, arcSegments, and curveIds.
+     * Arc stroke → flat-capped band, CHORD encoded: outer arc (0→1), end
+     * side, inner arc back (2→3), start side. With no inner radius the
+     * band is a slice to the centre. Clear polarity is wound CW.
      */
     arcToPolygon(arc, width) {
       this.debug(`arcToPolygon called for Arc ${arc.id}, r=${arc.radius.toFixed(3)}, width=${width.toFixed(3)}`);
-      const points = [];
       const halfWidth = width / 2;
       const innerR = Math.max(0, arc.radius - halfWidth);
       const outerR = arc.radius + halfWidth;
-      const center = arc.center;
-      const clockwise = arc.clockwise;
+      const { center, clockwise } = arc;
       const startRad = arc.startAngle;
       const endRad = arc.endAngle;
-
-      // Register main curves
+      const sweep = GeometryTessellation.sweepOf(arc);
+      // A full turn's curves are circles: an arc curve cannot hold one
+      const curveType = Math.abs(sweep) >= 2 * Math.PI ? 'circle' : 'arc';
+      const hasInner = innerR > C.precision.coordinate;
       const outerArcId = ROOT.globalCurveRegistry?.register({
-        type: 'arc', center: center, radius: outerR, startAngle: startRad, endAngle: endRad,
-        clockwise: clockwise, isOffsetDerived: true, source: 'arc_outer'
-      });
-      const innerArcId = innerR > C.precision.coordinate ? ROOT.globalCurveRegistry?.register({
-        type: 'arc', center: center, radius: innerR, startAngle: startRad, endAngle: endRad,
-        clockwise: clockwise, isOffsetDerived: true, source: 'arc_inner'
-      }) : null;
-      const arcSegmentsCount = GeometryTessellation.getOptimalSegments(arc.radius, 'arc');
-
-      // Calculate angular sweep
-      let angleSpan = endRad - startRad;
-      if (clockwise) { 
-        if (angleSpan > 0) angleSpan -= 2 * Math.PI; 
-      } else { 
-        if (angleSpan < 0) angleSpan += 2 * Math.PI; 
-      }
-
-      const outerPoints = [];
-      const innerPoints = [];
-
-      // Tessellate the inner and outer paths
-      for (let i = 0; i <= arcSegmentsCount; i++) {
-        const t = i / arcSegmentsCount;
-        const angle = startRad + angleSpan * t;
-
-        outerPoints.push({ 
-          x: center.x + outerR * Math.cos(angle),
-          y: center.y + outerR * Math.sin(angle),
-          curveId: outerArcId,
-          segmentIndex: i,
-          totalSegments: arcSegmentsCount + 1,
-          t: t
-        });
-
-        innerPoints.push({ 
-          x: center.x + innerR * Math.cos(angle),
-          y: center.y + innerR * Math.sin(angle),
-          curveId: innerArcId,
-          segmentIndex: i,
-          totalSegments: arcSegmentsCount + 1,
-          t: t
-        });
-      }
-
-      const isHole = arc.properties?.polarity === 'clear';
-      const arcSegmentsMetadata = [];
-
-      // Assemble the flat-capped polygon
-      // Just the outer arc, followed by the reversed inner arc. 
-      // The straight lines connecting them at the ends are implicitly created.
-      const innerPointsReversed = innerPoints.slice().reverse();
-
-      points.push(...outerPoints);
-      points.push(...innerPointsReversed);
-
-      // Metadata mapping
-      arcSegmentsMetadata.push({
-        startIndex: 0,
-        endIndex: outerPoints.length - 1,
-        center: center,
+        type: curveType,
+        center,
         radius: outerR,
         startAngle: startRad,
         endAngle: endRad,
-        clockwise: clockwise,
-        curveId: outerArcId
+        clockwise,
+        isOffsetDerived: true,
+        source: 'arc_outer'
       });
-
-      if (innerR > C.precision.coordinate) {
-        arcSegmentsMetadata.push({
-          startIndex: outerPoints.length,
-          endIndex: points.length - 1,
-          center: center,
+      const innerArcId = hasInner
+        ? ROOT.globalCurveRegistry?.register({
+          type: curveType,
+          center,
           radius: innerR,
-          startAngle: endRad,
-          endAngle: startRad,
-          clockwise: !clockwise,
-          curveId: innerArcId
-        });
+          startAngle: startRad,
+          endAngle: endRad,
+          clockwise,
+          isOffsetDerived: true,
+          source: 'arc_inner'
+        })
+        : null;
+      const at = (r, angle, curveId) => ({ x: center.x + r * Math.cos(angle), y: center.y + r * Math.sin(angle), curveId });
+      const points = [at(outerR, startRad, outerArcId), at(outerR, endRad, outerArcId)];
+      const arcSegments = [{ startIndex: 0, endIndex: 1, center, radius: outerR, startAngle: startRad, endAngle: endRad, sweepAngle: sweep, clockwise, curveId: outerArcId }];
+      if (hasInner) {
+        points.push(at(innerR, endRad, innerArcId), at(innerR, startRad, innerArcId));
+        arcSegments.push({ startIndex: 2, endIndex: 3, center, radius: innerR, startAngle: endRad, endAngle: startRad, sweepAngle: -sweep, clockwise: !clockwise, curveId: innerArcId });
+      } else {
+        points.push({ x: center.x, y: center.y });
       }
-
-      // Deduplicate closure if it's a full 360 loop touching itself
-      const first = points[0];
-      const last = points[points.length - 1];
-      if (Math.hypot(first.x - last.x, first.y - last.y) < C.precision.coordinate) {
-        points.pop();
-        arcSegmentsMetadata.forEach(a => {
-          if (a.endIndex === points.length) a.endIndex = 0;
-          if (a.startIndex === points.length) a.startIndex = 0;
-        });
-      }
-
-      const contour = {
-        points: points,
-        isHole: isHole,
-        nestingLevel: 0,
-        parentId: null,
-        arcSegments: arcSegmentsMetadata,
-        curveIds: [outerArcId, innerArcId].filter(Boolean)
-      };
-
-      // Ensure correct geometric winding for Clipper
-      const constructedAsCW = clockwise;
-      const wantCW = isHole;
-
-      if (constructedAsCW !== wantCW) {
+      const isHole = arc.properties?.polarity === 'clear';
+      const contour = { points, isHole, nestingLevel: 0, parentId: null, arcSegments, curveIds: [outerArcId, innerArcId].filter(Boolean) };
+      // Built in the arc's direction; Clipper needs holes CW.
+      if (clockwise !== isHole) {
         GeometryTopology.reverseContourWinding(contour);
         this.debug('arcToPolygon: reversed winding to match polarity');
       }
-
-      return new PathPrimitive([contour], {
-        ...arc.properties,
-        fill: true,
-        stroke: false,
-        closed: true
-      });
+      return new PathPrimitive([contour], { ...arc.properties, fill: true, stroke: false, closed: true });
     },
 
     /** This is the central tessellation point for the GeometryProcessor. */
     primitiveToPath(primitive) {
-      if (primitive.type === 'path' && !primitive.properties?.isStroke) return primitive; // REVIEW - Possibly useless safety check?
+      if (primitive.type === 'path' && !primitive.properties?.isStroke) return primitive;
 
       const props = primitive.properties || {};
       const isStroke = (props.stroke && !props.fill) || props.isTrace;
@@ -532,32 +455,31 @@
             parentId: null,
             arcSegments: [],
             curveIds: []
-          }], {
-            ...primitive.properties,
-            originalType: 'rectangle'
-          });
+          }], { ...primitive.properties });
         }
         case 'arc': {
-          const points = GeometryTessellation.arcToPoints(primitive);
-          if (points.length === 0) return null;
-          // Preserve arc segment metadata
-          // TODO(arc-encoding) - SPAN arc over the tessellation.
+          // One chord arc from startPoint to endPoint.
+          const sweepAngle = GeometryTessellation.sweepOf(primitive);
           return new PathPrimitive([{
-            points: points,
+            points: [
+              { x: primitive.startPoint.x, y: primitive.startPoint.y },
+              { x: primitive.endPoint.x, y: primitive.endPoint.y }
+            ],
             isHole: false,
             nestingLevel: 0,
             parentId: null,
             arcSegments: [{
               startIndex: 0,
-              endIndex: points.length - 1,
+              endIndex: 1,
               center: primitive.center,
               radius: primitive.radius,
               startAngle: primitive.startAngle,
               endAngle: primitive.endAngle,
+              sweepAngle,
               clockwise: primitive.clockwise
             }],
             curveIds: []
-          }], { ...primitive.properties, originalType: 'arc' });
+          }], { ...primitive.properties });
         }
         case 'elliptical_arc': {
           const points = GeometryTessellation.ellipticalArcToPoints(primitive);
@@ -569,7 +491,7 @@
             parentId: null,
             arcSegments: [],
             curveIds: []
-          }], {...primitive.properties, originalType: 'elliptical_arc'});
+          }], {...primitive.properties});
         }
         case 'bezier': {
           const points = GeometryTessellation.bezierToPoints(primitive);
@@ -581,7 +503,7 @@
             parentId: null,
             arcSegments: [],
             curveIds: []
-          }], {...primitive.properties, originalType: 'bezier'});
+          }], {...primitive.properties});
         }
         default:
           console.warn(`[GeoUtils] primitiveToPath: Unknown type ${primitive.type}`);
@@ -628,18 +550,11 @@
               clockwise: false
             }],
             curveIds: []
-          }], { ...props, originalType: 'circle', closed: true });
+          }], { ...props, closed: true });
         }
         case 'arc': {
-          const full = GeometryTopology.isPrimitiveClosed(primitive, PRECISION);
-          let sweep = primitive.endAngle - primitive.startAngle;
-          if (full) {
-            sweep = primitive.clockwise ? -2 * Math.PI : 2 * Math.PI;
-          } else if (primitive.clockwise && sweep > 0) {
-            sweep -= 2 * Math.PI;
-          } else if (!primitive.clockwise && sweep < 0) {
-            sweep += 2 * Math.PI;
-          }
+          const sweep = GeometryTessellation.sweepOf(primitive);
+          const full = Math.abs(sweep) >= 2 * Math.PI;
           const contour = {
             points: [
               { x: primitive.startPoint.x, y: primitive.startPoint.y },
@@ -662,7 +577,7 @@
           };
           if (full) contour.isFullCircle = true;
           return new PathPrimitive([contour], {
-            ...props, originalType: 'arc', closed: full
+            ...props, closed: full
           });
         }
         case 'rectangle': {
@@ -675,7 +590,7 @@
             parentId: null,
             arcSegments: [],
             curveIds: []
-          }], { ...props, originalType: 'rectangle', closed: true });
+          }], {...props, closed: true});
         }
         case 'obround':
           return GeometryTessellation.obroundToPath(primitive);
@@ -692,7 +607,7 @@
             parentId: null,
             arcSegments: [],
             curveIds: []
-          }], { ...props, originalType: primitive.type, closed: false });
+          }], {...props, closed: false});
         }
         default:
           console.warn(`[GeoUtils] primitiveToCenterlinePath: unsupported type ${primitive.type}`);
@@ -702,10 +617,10 @@
 
     /**
      * Returns a new primitive with all coordinates transformed by an
-     * affine matrix { a, b, c, d, e, f }. Preserves circle/obround
-     * types under uniform scale or pure translation so drill
-     * classification still works. Falls back to PathPrimitive for
-     * non-uniform or rotated analytic shapes.
+     * affine matrix { a, b, c, d, e, f }. Circles survive uniform scale,
+     * obrounds any similarity (rotation, uniform scale, mirror) and
+     * rectangles pure translation, so drill classification still works.
+     * Everything else becomes a PathPrimitive.
      */
     transformPrimitive(primitive, matrix) {
       if (!primitive || !matrix) return primitive;
@@ -718,8 +633,11 @@
       const isTranslationOnly = Math.abs(matrix.a - 1) < EPSILON && Math.abs(matrix.d - 1) < EPSILON && Math.abs(matrix.b) < EPSILON && Math.abs(matrix.c) < EPSILON;
       // Circle: preserve under uniform scale (rotation doesn't matter for circles)
       if (primitive.type === 'circle') return new CirclePrimitive(applyPt(primitive.center), primitive.radius * scale, { ...primitive.properties });
-      // Obround: preserve under pure translation
-      if (primitive.type === 'obround' && isTranslationOnly) return new ObroundPrimitive(applyPt(primitive.position), primitive.width, primitive.height, { ...primitive.properties });
+      // Obround: preserved under any similarity
+      if (primitive.type === 'obround') {
+        const o = this.transformObround(primitive, matrix);
+        if (o) return new ObroundPrimitive(o.position, o.width, o.height, { ...primitive.properties }, o.rotation);
+      };
       // Rectangle: preserve under pure translation
       if (primitive.type === 'rectangle' && isTranslationOnly) return new RectanglePrimitive(applyPt(primitive.position), primitive.width, primitive.height, { ...primitive.properties });
       // General case: convert to path, transform all points
@@ -832,9 +750,7 @@
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[GeometryUtils] ${message}`, data)
-           : console.log(`[GeometryUtils] ${message}`);
+      DebugLog.log('GeometryUtils', message, data);
     }
   };
 

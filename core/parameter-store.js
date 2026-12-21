@@ -18,7 +18,6 @@
   "use strict";
 
   const ROOT = globalThis;
-  const debugState = ROOT.CAMConfig.defaults.debug;
 
   /**
    * A raster export carries pixels, so the laser's own software owns the
@@ -58,21 +57,43 @@
       this.dirtyFlags = new Map();
       this.validators = {};
       this.changeListeners = new Set();
-      // Capability gates for individual <option>s, keyed by the
-      // `requiresCapability` string a profile option declares.
-      // { 'rotary.indexed': { ok: false, reason: '…' } }
-      // A key with no entry is permissive: an unknown capability must
-      // never silently remove a control.
-      this.optionGates = {};
     }
 
-    get settings() { return this._hooks.settings || null; }
-    get registry() { return this._hooks.registry || null; }
-    get toolLibrary() { return this._hooks.toolLibrary || null; }
+    get settings() {
+      return this._hooks.settings || null;
+    }
+
+    get registry() {
+      return this._hooks.registry || null;
+    }
+
+    get toolLibrary() {
+      return this._hooks.toolLibrary || null;
+    }
+
+    // Capability gates for individual <option>s, keyed by the
+    // `requiresCapability` string a profile option declares:
+    // { 'rotary.indexed': { ok: false, reason: … } }. CamCore computes
+    // them with the settings. A key with no entry is permissive: an
+    // unknown capability must never silently remove a control.
+    get optionGates() {
+      return this._hooks.optionGates || {};
+    }
 
     // ────────────────────────────────────────────────────────────────────
     // Definitions and validators
     // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * The definitions of one category, in profile order, each with its name.
+     * @param {string} category
+     * @returns {Object[]}
+     */
+    definitionsIn(category) {
+      return Object.entries(this.parameterDefinitions)
+        .filter(([, def]) => def?.category === category)
+        .map(([name, def]) => ({ ...def, name }));
+    }
 
     /**
      * Replaces parameter definitions and rebuilds validators. Both apps
@@ -123,15 +144,6 @@
         }
         return { success: true, value: num };
       };
-    }
-
-    /**
-     * Merges capability gates and returns the new map. Callers own the
-     * key namespace; the machine settings form owns 'rotary.*'.
-     */
-    setOptionGates(gates) {
-      this.optionGates = { ...this.optionGates, ...gates };
-      return this.optionGates;
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -347,7 +359,7 @@
      * pin, and values the tool lacks are left out.
      */
     toolValues(tool, opType) {
-      const sizes = this.toolLibrary.getToolSizes(tool.id);
+      const sizes = ToolProfile.sizes(tool);
       const cutting = tool.cutting;
       const pinned = this.registry?.defaultsFor(opType) ?? {};
       const values = {
@@ -360,6 +372,7 @@
         rotaryCornerRadius: sizes.cornerRadius,
         reliefToolShape: sizes.shape,
         rotaryToolShape: sizes.shape,
+        drillPointComp: tool.geometry?.pointAngle > 0 && tool.geometry.pointAngle < 180,
         feedRate: cutting.feedRate,
         plungeRate: cutting.plungeRate,
         spindleSpeed: cutting.spindleSpeed,
@@ -433,10 +446,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data !== null
-        ? console.log(`[ParameterStore] ${message}`, data)
-        : console.log(`[ParameterStore] ${message}`);
+      DebugLog.log('ParameterStore', message, data);
     }
   }
 

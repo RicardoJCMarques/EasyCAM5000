@@ -105,7 +105,7 @@
       if (!(width > 0)) return [];
       if ('circle' === prim.type) {
         // A full-circle arc band is an annulus, or a disc once the ring is narrower than the tool.
-        const ring = { center: prim.center, radius: prim.radius, startAngle: 0, endAngle: 2 * Math.PI };
+        const ring = { center: prim.center, radius: prim.radius, startAngle: 0, endAngle: 2 * Math.PI, sweepAngle: 2 * Math.PI };
         return [GeometryUtils.arcToPolygon({ ...ring, clockwise: false, properties: { polarity: 'dark' } }, width)];
       }
       return (prim.contours || []).flatMap((contour) => GeometryUtils.closedContourToStrokePolygons(contour, width));
@@ -386,21 +386,39 @@
       // PER-PASS OFFSET GENERATION
       operation.offsets = [];
       const passResults = [];
-
+      // Progress: structured ticks through the operation's callback.
+      // The state manager owns the overlay element, the label format
+      // and rAF coalescing.
+      const onProgress = operation._onProgress || null;
+      // Laser targetWidth walks outward until the width is met, so it
+      // has no known count → indeterminate (frac null = spinner only).
+      const totalPasses = isOnLine || forceOnLine || settings.targetWidth > 0 ? 0 : Math.min(settings.passes || 1, maxPasses);
+      // Every pass offsets the same primitives one by one: the simple ones,
+      // then the level buckets or else the regions' contours.
+      const passSize = Math.max(1, simpleGeometry.length + (levelBuckets.length > 0
+        ? levelBuckets.reduce((n, bucket) => n + bucket.length, 0)
+        : complexRegions.reduce((n, region) => n + region.contours.length, 0)));
+      let passIndex = 0;
+      let passDone = 0;
       // Offsets yield on the task slice: a pass over thousands of
       // primitives would otherwise hold the thread, and the overlay and
-      // Cancel with it, from start to end.
+      // Cancel with it, from start to end. Each yield ticks as well, so a
+      // long pass moves the bar instead of sitting at its start.
       const processGroup = async (group, dist) => {
         const results = [];
         for (const prim of group) {
-          if (this.yieldDue) await this.yieldToEventLoop();
+          if (this.yieldDue) {
+            if (totalPasses > 0) onProgress?.({ frac: (passIndex + Math.min(1, passDone / passSize)) / totalPasses });
+            await this.yieldToEventLoop();
+          }
           results.push(await this.offsetSinglePrimitive(prim, dist));
+          passDone++;
         }
         const out = [];
         for (let gi = 0; gi < results.length; gi++) {
-          const srcId = group[gi].properties?.sourceId ?? 0;   // carry source-shape identity
+          const srcId = group[gi].properties?.sourceId ?? 0; // carry source-shape identity
           const res = results[gi];
-          const push = (r) => {
+          const push = r => {
             if (!r) return;
             (r.properties ||= {}).sourceId = srcId;
             // Stamp every non-arc point so the Z channel carries identity through Clipper.
@@ -419,16 +437,6 @@
         }
         return out;
       };
-
-      // Progress: structured ticks through the operation's callback.
-      // The state manager owns the overlay element, the label format
-      // and rAF coalescing.
-      const onProgress = operation._onProgress || null;
-      // Laser targetWidth walks outward until the width is met, so it
-      // has no known count → indeterminate (frac null = spinner only).
-      const totalPasses = (isOnLine || forceOnLine || settings.targetWidth > 0) ? 0 : Math.min(settings.passes || 1, maxPasses);
-
-      let passIndex = 0;
       while (true) {
         const distance = forceOnLine ? (passIndex === 0 ? 0 : null) : getOffsetDistance(passIndex);
 
@@ -437,7 +445,7 @@
           console.warn(`[OffsetOperationHandler] Reached safeguard limit of ${maxPasses} passes. Halting.`);
           break;
         }
-
+        passDone = 0;
         // Tick + macrotask yield before every pass, the first included,
         // so the overlay paints and Cancel is heard between
         // Clipper-bound passes.
@@ -457,77 +465,62 @@
 
         let passGeometry = [];
 
+        const offsetSimpleGeom = await processGroup(simpleGeometry, distance);
+        const resolvedOffsetRegions = [];
+        for (const regionPrim of complexRegions) {
+          const regionShells = [];
+          const regionHoles = [];
+          regionPrim.contours.forEach(contour => {
+            const simplePrim = new PathPrimitive([contour], { ...regionPrim.properties });
+            if (contour.isHole) regionHoles.push(simplePrim);
+            else regionShells.push(simplePrim);
+          });
+          const offsetShells = await processGroup(regionShells, distance);
+          const offsetHoles = await processGroup(regionHoles, -distance);
+          let regionResult = [];
+          if (offsetShells.length > 0) {
+            const shellUnion = await this.core.geometryProcessor.unionGeometry(offsetShells);
+            if (offsetHoles.length > 0) {
+              const holeUnion = await this.core.geometryProcessor.unionGeometry(offsetHoles);
+              regionResult = await this.core.geometryProcessor.difference(shellUnion, holeUnion);
+            } else {
+              regionResult = shellUnion;
+            }
+          }
+          if (regionResult.length > 0) resolvedOffsetRegions.push(...regionResult);
+        }
+
         if (levelBuckets.length > 0) {
           // Level-by-Level Recomposition (Like Eagle geometry)
-          const offsetSimpleGeom = await processGroup(simpleGeometry, distance);
-
           for (let lvl = 0; lvl < levelBuckets.length; lvl++) {
             const bucket = levelBuckets[lvl];
             if (!bucket || bucket.length === 0) continue;
-
             const isHoleLevel = lvl % 2 === 1;
             const dist = isHoleLevel ? -distance : distance;
             const offsetBucket = await processGroup(bucket, dist);
-
             if (offsetBucket.length === 0) continue;
-
             if (lvl === 0) {
               passGeometry = await this.core.geometryProcessor.unionGeometry(offsetBucket);
             } else if (isHoleLevel) {
               const holeUnion = await this.core.geometryProcessor.unionGeometry(offsetBucket);
-              if (passGeometry.length > 0) passGeometry = await this.core.geometryProcessor.difference(passGeometry, holeUnion);
+              if (passGeometry.length > 0) {
+                passGeometry = await this.core.geometryProcessor.difference(passGeometry, holeUnion);
+              }
             } else {
               const islandUnion = await this.core.geometryProcessor.unionGeometry(offsetBucket);
               passGeometry = await this.core.geometryProcessor.unionGeometry(passGeometry.concat(islandUnion));
             }
           }
+        }
 
-          if (offsetSimpleGeom.length > 0) {
-            if (passGeometry.length > 0) {
-              passGeometry = await this.core.geometryProcessor.unionGeometry(passGeometry.concat(offsetSimpleGeom));
-            } else {
-              passGeometry = await this.core.geometryProcessor.unionGeometry(offsetSimpleGeom);
-            }
-          }
-        } else {
-          // Per-Region Resolution (Like KiCAD geometry)
-          const offsetSimpleGeom = await processGroup(simpleGeometry, distance);
-          const resolvedOffsetRegions = [];
-
-          for (const regionPrim of complexRegions) {
-            const regionShells = [];
-            const regionHoles = [];
-
-            regionPrim.contours.forEach(contour => {
-              const simplePrim = new PathPrimitive([contour], { ...regionPrim.properties });
-              if (contour.isHole) regionHoles.push(simplePrim);
-              else regionShells.push(simplePrim);
-            });
-
-            const offsetShells = await processGroup(regionShells, distance);
-            const offsetHoles = await processGroup(regionHoles, -distance);
-
-            let regionResult = [];
-            if (offsetShells.length > 0) {
-              const shellUnion = await this.core.geometryProcessor.unionGeometry(offsetShells);
-              if (offsetHoles.length > 0) {
-                const holeUnion = await this.core.geometryProcessor.unionGeometry(offsetHoles);
-                regionResult = await this.core.geometryProcessor.difference(shellUnion, holeUnion);
-              } else {
-                regionResult = shellUnion;
-              }
-            }
-            if (regionResult.length > 0) resolvedOffsetRegions.push(...regionResult);
-          }
-
-          if (resolvedOffsetRegions.length > 0) {
-            if (offsetSimpleGeom.length > 0) {
-              passGeometry = await this.core.geometryProcessor.unionGeometry(resolvedOffsetRegions.concat(offsetSimpleGeom));
-            } else {
-              passGeometry = await this.core.geometryProcessor.unionGeometry(resolvedOffsetRegions);
-            }
-          } else if (offsetSimpleGeom.length > 0) {
-            passGeometry = await this.core.geometryProcessor.unionGeometry(offsetSimpleGeom);
+        const extra = resolvedOffsetRegions.concat(offsetSimpleGeom);
+        if (passGeometry.length > 0 && extra.length > 0) {
+          passGeometry = await this.core.geometryProcessor.unionGeometry(passGeometry.concat(extra));
+        } else if (passGeometry.length === 0) {
+          if (resolvedOffsetRegions.length > 0 && offsetSimpleGeom.length === 0) {
+            passGeometry = resolvedOffsetRegions;
+          } else if (extra.length > 0) {
+            passGeometry = await this.core.geometryProcessor.unionGeometry(extra);
           }
         }
 
@@ -550,10 +543,8 @@
 
         const reconstructedGeometry = passGeometry.map(p => {
           if (!p.properties) p.properties = {};
-          p.properties.isOffset = true;
           p.properties.pass = passIndex + 1;
           p.properties.offsetDistance = distance;
-          p.properties.offsetType = offsetType;
           p.properties.shapeKey = this.attributeShapeKey(p, srcIndex); // identity surviving the boolean union
           if (chainable) {
             // The translator welds a key's rings into one plan so the
@@ -574,8 +565,6 @@
           offsetType: offsetType,
           primitives: reconstructedGeometry,
           metadata: {
-            sourceCount: primitivesToProcess.length,
-            generatedAt: Date.now(),
             toolDiameter: settings.toolDiameter,
             targetWidth: settings.targetWidth || null,
             actualWidth: Math.abs(distance) + settings.toolDiameter / 2,
@@ -599,8 +588,6 @@
           primitives: allPassPrimitives,
           type: 'offset',
           metadata: {
-            sourceCount: primitivesToProcess.length,
-            generatedAt: Date.now(),
             toolDiameter: settings.toolDiameter,
             targetWidth: settings.targetWidth || null,
             actualWidth: actualWidth,
@@ -661,11 +648,7 @@
             pass: 1,
             type: 'filled',
             primitives: filledGeometry,
-            metadata: {
-              strategy: 'filled',
-              isolationWidth: settings.isolationWidth || 0,
-              isBoardClearing: settings.isBoardClearing || false
-            }
+            metadata: { strategy: 'filled' }
           }];
           break;
         }

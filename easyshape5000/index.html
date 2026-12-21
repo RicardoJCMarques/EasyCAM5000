@@ -104,9 +104,9 @@
         "applicationCategory": "DesignApplication",
         "applicationSubCategory": "CAM Software",
         "operatingSystem": "Any (Browser-based)",
-        "browserRequirements": "Requires JavaScript and WebAssembly support",
-        "softwareVersion": "1.7.0",
-        "dateModified": "2026-11-10",
+        "browserRequirements": "Requires JavaScript, WebGPU or WebGL 2 and WebAssembly support",
+        "softwareVersion": "1.7.9",
+        "dateModified": "2026-12-21",
         "releaseNotes": "https://github.com/RicardoJCMarques/EasyCAM5000/blob/main/CHANGELOG.md",
         "installUrl": "https://cam.eltryus.design/easyshape5000/",
         "sameAs": [
@@ -133,7 +133,7 @@
           "WebAssembly geometry engine for high-performance boolean operations",
           "Smart drill strategy with dynamic peck-or-mill selection",
           "Optimized toolpaths with staydown clustering and G2/G3 arc reconstruction",
-          "Ten CNC post-processors including GRBL, grblHAL, LinuxCNC, Mach3, Fanuc and Roland RML",
+          "Twelve CNC post-processors including GRBL, grblHAL, LinuxCNC, Mach3, Fanuc and Roland RML",
           "Automatic tool changes with tool length compensation",
           "3D operations: V-carve, relief surfacing, and 4th-axis rotary in radial and indexed 3+1 kinematics",
           "3D toolpath preview with playback"
@@ -185,7 +185,7 @@
     <div style="padding: 2rem; max-width: 44rem; margin: 0 auto; background: #1a1a1a; color: #fff;">
       <h1>EasyShape5000 - CNC Router CAM Workspace</h1>
       <p>EasyShape5000 is a free, open-source CAM workspace for CNC routers that runs entirely in your browser. It reads SVG vector artwork and STL meshes and produces optimised G-code, with no installation, account or cloud processing.</p>
-      <p>Operations include profile cutting, pocket clearing, drilling and engraving, plus V-carving, 3D relief surfacing and 4th-axis rotary work in both continuous radial and indexed 3+1 kinematics. A scene graph handles grouping, locking, visibility and undo/redo. Toolpaths use staydown clustering and true G2/G3 arc reconstruction, with automatic tool changes and tool length compensation. Ten post-processors are supported, including GRBL, grblHAL, LinuxCNC, Mach3, Fanuc and Roland RML.</p>
+      <p>Operations include profile cutting, pocket clearing, drilling and engraving, plus V-carving, 3D relief surfacing and 4th-axis rotary work in both continuous radial and indexed 3+1 kinematics. A scene graph handles grouping, locking, visibility and undo/redo. Toolpaths use staydown clustering and true G2/G3 arc reconstruction, with automatic tool changes and tool length compensation. Twelve post-processors are supported, including GRBL, grblHAL, LinuxCNC, Mach3, Fanuc and Roland RML.</p>
       <p>Nothing is uploaded - all processing is client-side. JavaScript and WebAssembly are required to run the workspace.</p>
       <p>
         <a href="doc/" style="color: #3b82f6;">EasyShape5000 documentation</a> ·
@@ -216,7 +216,7 @@
           <span data-i18n="app.toolbar.actions">Actions</span>
         </button>
         <div class="dropdown-content" id="quick-actions-menu">
-          <button class="menu-item" id="toolbar-import-svg">
+          <button class="menu-item" id="toolbar-add-files">
             <span><svg class="cam-icon" width="16" height="16"><use href="#icon-folder-open"></use></svg></span> <span data-i18n="app.toolbar.openFiles">Import Files</span>
           </button>
           <div class="menu-divider"></div>
@@ -243,7 +243,7 @@
         <svg class="cam-icon" width="18" height="18"><use href="#icon-redo"></use></svg>
       </button>
       <div class="toolbar-separator separator"></div>
-      <button class="btn--tool btn" id="btn-toggle-3d" title="Toggle 2D/3D View (F2)" aria-label="Toggle 2D/3D View" data-i18n-attr="title:app.toolbar.toggle3dTip;aria-label:app.toolbar.toggle3d">
+      <button class="btn--tool btn" id="btn-toggle-3d" data-preload-3d title="Toggle 2D/3D View (F2)" aria-label="Toggle 2D/3D View" data-i18n-attr="title:app.toolbar.toggle3dTip;aria-label:app.toolbar.toggle3d">
         <svg class="cam-icon" width="18" height="18"><use href="#icon-view-3d"></use></svg>
       </button>
       <div class="toolbar-separator separator"></div>
@@ -353,7 +353,7 @@
             <button class="btn btn--compact btn--primary" id="apply-stock" data-i18n="common.apply">Apply</button>
             <button class="btn btn--compact btn--secondary" id="reset-stock" data-i18n="common.reset">Reset</button>
           </div>
-          <button class="btn btn--compact btn--secondary btn--block" id="fit-stock-btn" title="Fit Stock to Shape Size. 3D objects also set thickness." data-i18n="panels.stock.fit" data-i18n-attr="title:panels.stock.fitTip">Fit to Object</button>
+          <button class="btn btn--compact btn--secondary btn--block" id="stock-fit-btn" title="Fit Stock to Shape Size. 3D objects also set thickness." data-i18n="panels.stock.fit" data-i18n-attr="title:panels.stock.fitTip">Fit to Object</button>
         </div>
       </div>
 
@@ -537,11 +537,11 @@
               <span data-i18n="params.fusionMode.label">Fusion Mode</span>
             </label>
             <label class="checkbox-control checkbox-label" for="show-preprocessed" data-i18n-help="params.preprocessed">
-              <input type="checkbox" id="show-preprocessed" data-option="showPreprocessed" data-action="update" data-dependency="fuse-geometry">
+              <input type="checkbox" id="show-preprocessed" data-option="showPreprocessed" data-action="update" data-dependency="fuse-geometry" data-excludes="enable-arc-reconstruction">
               <span data-i18n="params.preprocessed.label">Preprocessed</span>
             </label>
             <label class="checkbox-control checkbox-label" for="enable-arc-reconstruction" data-i18n-help="params.arcReconstruction">
-              <input type="checkbox" id="enable-arc-reconstruction" data-option="enableArcReconstruction" data-action="update" data-dependency="fuse-geometry">
+              <input type="checkbox" id="enable-arc-reconstruction" data-option="enableArcReconstruction" data-action="update" data-dependency="fuse-geometry" data-excludes="show-preprocessed">
               <span data-i18n="params.arcReconstruction.label">Arc Reconstruction</span>
             </label>
             <label class="checkbox-control checkbox-label" for="debug-points" data-i18n-help="params.debugPoints">
@@ -578,7 +578,7 @@
     </div>
     <div class="status-right" id="status-right">
       <div class="status-info license-info">
-        <a href="https://github.com/RicardoJCMarques/EasyCAM5000/blob/main/CHANGELOG.md" title="Version" target="_blank" draggable="false" aria-label="Changelog (opens in a new tab)" data-i18n-attr="title:app.footer.versionTip;aria-label:app.footer.versionAria">v1.7.0</a> |
+        <a href="https://github.com/RicardoJCMarques/EasyCAM5000/blob/main/CHANGELOG.md" title="Version" target="_blank" draggable="false" aria-label="Changelog (opens in a new tab)" data-i18n-attr="title:app.footer.versionTip;aria-label:app.footer.versionAria">v1.7.9</a> |
         <a href="/" title="Return to Homepage" draggable="false" data-i18n="app.footer.home" data-i18n-attr="title:app.footer.homeTip">Home</a> |
         <a href="../LICENSE" target="_blank" title="View License" draggable="false" aria-label="View AGPLv3 License (opens in a new tab)" data-i18n-attr="title:app.footer.licenseTip;aria-label:app.footer.licenseAria">AGPLv3</a> |
         <a href="doc/" target="_blank" title="Documentation" draggable="false" aria-label="Documentation (opens in a new tab)" data-i18n="app.footer.doc" data-i18n-attr="title:app.footer.docTip;aria-label:app.footer.docAria">Doc</a> |
@@ -664,7 +664,7 @@
             </div>
             <span class="pipeline-action" aria-hidden="true" data-i18n="modals.welcome.pipelines.cnc.action">Start 2D</span>
           </a>
-          <a href="#quickstart" class="pipeline-card pipeline-card--dev" id="pipeline-3d" data-pipeline="3d" draggable="false" aria-labelledby="pipeline-3d-title pipeline-3d-badge" aria-describedby="pipeline-3d-text">
+          <a href="#quickstart" class="pipeline-card pipeline-card--dev" id="pipeline-3d" data-preload-3d data-pipeline="3d" draggable="false" aria-labelledby="pipeline-3d-title pipeline-3d-badge" aria-describedby="pipeline-3d-text">
             <div class="pipeline-icon" aria-hidden="true">
               <svg class="cam-icon" width="24" height="24"><use href="#icon-cnc-3d"></use></svg>
             </div>
@@ -702,7 +702,7 @@
       </div>
       <div class="modal-footer welcome-footer">
         <div class="welcome-footer-links">
-          <a href="https://github.com/RicardoJCMarques/EasyCAM5000/blob/main/CHANGELOG.md" title="Version" target="_blank" draggable="false" aria-label="Changelog (opens in a new tab)" data-i18n-attr="title:app.footer.versionTip;aria-label:app.footer.versionAria">v1.7.0</a>
+          <a href="https://github.com/RicardoJCMarques/EasyCAM5000/blob/main/CHANGELOG.md" title="Version" target="_blank" draggable="false" aria-label="Changelog (opens in a new tab)" data-i18n-attr="title:app.footer.versionTip;aria-label:app.footer.versionAria">v1.7.9</a>
           <span class="separator" aria-hidden="true"></span>
           <a href="doc/" target="_blank" draggable="false" aria-label="Documentation (opens in a new tab)" data-i18n="app.footer.doc" data-i18n-attr="aria-label:app.footer.docAria">Documentation</a>
           <span class="separator" aria-hidden="true"></span>
@@ -777,7 +777,7 @@
           <input type="checkbox" id="dont-show-quickstart">
           <span data-i18n="modals.quickstart.dontShow">Don't show this again</span>
         </label>
-        <button class="btn btn--secondary" id="start-empty-btn" aria-label="Close modal and start with empty workspace" data-i18n="modals.quickstart.startEmpty" data-i18n-attr="aria-label:modals.quickstart.startEmptyAria">Start Empty</button>
+        <button class="btn btn--secondary" id="start-empty-btn" data-modal-close aria-label="Close modal and start with empty workspace" data-i18n="modals.quickstart.startEmpty" data-i18n-attr="aria-label:modals.quickstart.startEmptyAria">Start Empty</button>
       </div>
     </div>
   </div>
@@ -823,7 +823,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn--secondary" id="support-back-btn" data-i18n="common.back">Back</button>
+        <button class="btn btn--secondary" id="support-back-btn" data-modal-close data-i18n="common.back">Back</button>
       </div>
     </div>
   </div>
@@ -872,6 +872,12 @@
                 <div class="shortcut-item"><span class="shortcut-keys"><kbd>F6</kbd></span><span class="shortcut-desc" data-i18n="modals.help.shortcuts.focusZones">Cycle focus zones</span></div>
               </div>
             </div>
+            <div class="shortcut-group">
+              <h4 data-i18n="modals.help.shortcuts.operations">Operations Selection</h4>
+              <div class="shortcut-list">
+                <div class="shortcut-item"><span class="shortcut-keys"><kbd>1</kbd> - <kbd>7</kbd></span><span class="shortcut-desc" data-i18n="modals.help.shortcuts.operationTypes">Pick the operation type, in tab order</span></div>
+              </div>
+            </div>
           </section>
 
           <!-- Issues -->
@@ -883,7 +889,7 @@
       </div>
       <div class="modal-footer">
         <a href="doc/" target="_blank" class="btn btn--secondary" draggable="false" aria-label="Read Full Documentation (opens in a new tab)" data-i18n="modals.help.docs" data-i18n-attr="aria-label:modals.help.docsAria">Full Documentation</a>
-        <button class="btn btn--primary" id="help-close-btn" data-i18n="modals.help.gotIt">Got it</button>
+        <button class="btn btn--primary" id="help-close-btn" data-modal-close data-i18n="modals.help.gotIt">Got it</button>
       </div>
     </div>
   </div>
@@ -998,18 +1004,12 @@
           <div class="preview-warnings" id="exporter-warnings" style="display: none;"></div>
         </div>
       </div>
-      <div class="property-field field-group export-option">
-        <label class="checkbox-label">
-          <input type="checkbox" id="exporter-optimize-paths" checked>
-          <span data-i18n="modals.exporter.optimize.label">Optimize path order (whole job)</span>
-        </label>
-      </div>
       <div id="exporter-tool-warning" class="is-hidden"></div>
       <div class="modal-footer exporter-footer">
-        <button class="btn btn--secondary" id="exporter-cancel-btn" aria-label="Cancel and close modal">Cancel</button>
+        <button class="btn btn--secondary" id="exporter-cancel-btn" data-modal-close aria-label="Cancel and close modal" data-i18n="common.cancel" data-i18n-attr="aria-label:modals.exporter.cancelAria">Cancel</button>
         <div class="exporter-actions">
-          <button class="btn btn--secondary" id="exporter-calculate-btn" aria-label="Generate G-code preview">Calculate Toolpaths</button>
-          <button class="btn btn--primary" id="exporter-execute-btn" aria-label="Export selected files">Export Files</button>
+          <button class="btn btn--secondary" id="exporter-calculate-btn" aria-label="Generate G-code preview" data-i18n="modals.exporter.calculate.label" data-i18n-attr="aria-label:modals.exporter.calculateAria">Calculate Toolpaths</button>
+          <button class="btn btn--primary" id="exporter-execute-btn" aria-label="Export selected files" data-i18n="modals.exporter.export" data-i18n-attr="aria-label:modals.exporter.exportAria">Export Files</button>
         </div>
       </div>
     </div>
@@ -1029,7 +1029,7 @@
       </div>
       <div class="modal-body" id="drill-tooling-body"></div>
       <div class="modal-footer">
-        <button class="btn btn--primary" id="drill-tooling-done" data-i18n="common.done">Done</button>
+        <button class="btn btn--primary" id="drill-tooling-done" data-modal-close data-i18n="common.done">Done</button>
       </div>
     </div>
   </div>
@@ -1104,6 +1104,7 @@
 
   <!-- Scripts -->
   <script defer src="../config.js"></script>
+  <script defer src="../utils/debug-log.js"></script>
   <script defer src="../geometry/clipper2z.js"></script>
   <script defer src="../utils/transform-math.js"></script>
   <script defer src="../utils/transform-math-3d.js"></script>
@@ -1144,13 +1145,17 @@
        classic bundle. -->
   <script defer src="../tools/tool-library.js"></script>
   <script defer src="../ui/ui-tooltip.js"></script>
-  <script defer src="../ui/ui-operation-registry.js"></script>
   <script defer src="../ui/ui-input-renderer.js"></script>
   <script defer src="../ui/ui-status-manager.js"></script>
   <script defer src="../ui/ui-controls.js"></script>
   <script defer src="../ui/ui-base-app.js"></script>
+  <script defer src="../ui/ui-base-cam.js"></script>
   <script defer src="../ui/ui-base-operation-panel.js"></script>
   <script defer src="../ui/ui-modal-manager.js"></script>
+  <script defer src="../ui/ui-modal-shared.js"></script>
+  <script defer src="../ui/ui-modal-onboarding.js"></script>
+  <script defer src="../ui/ui-modal-export.js"></script>
+  <script defer src="../ui/ui-modal-drill-tooling.js"></script>
   <script defer src="../toolpath/toolpath-primitives.js"></script>
   <script defer src="../toolpath/toolpath-optimizer.js"></script>
   <script defer src="../toolpath/toolpath-machine-processor.js"></script>
@@ -1159,6 +1164,7 @@
   <script defer src="../toolpath/toolpath-geometry-translator.js"></script>
   <script defer src="../export/processors/base-processor.js"></script>
   <script defer src="../operations/base-operation-handler.js"></script>
+  <script defer src="../utils/worker-client.js"></script>
   <script defer src="../operations/field-operation-handler.js"></script>
   <script defer src="../operations/offset-operation-handler.js"></script>
   <script defer src="../operations/drill-operation-handler.js"></script>
@@ -1169,20 +1175,23 @@
   <script defer src="../operations/shape-profile-handler.js"></script>
   <script defer src="../operations/shape-pocket-handler.js"></script>
   <script defer src="../operations/shape-engrave-handler.js"></script>
-  <!-- <script defer src="../operations/shape-pattern-handler.js"></script> -->
+  <script defer src="../export/processors/g2core-processor.js"></script>
   <script defer src="../export/processors/makera-processor.js"></script>
   <script defer src="../export/processors/roland-processor.js"></script>
   <script defer src="../export/processors/fanuc-processor.js"></script>
   <script defer src="../export/processors/winpcnc-processor.js"></script>
   <script defer src="../export/gcode-generator.js"></script>
   <script defer src="../export/graphics-exporter.js"></script>
-  <script defer src="../export/zip-writer.js"></script>
+  <script defer src="../utils/zip-archive.js"></script>
   <script defer src="../utils/canvas-exporter.js"></script>
+  <script defer src="../core/operation-registry.js"></script>
   <script defer src="../core/operation-store.js"></script>
   <script defer src="../core/parameter-store.js"></script>
   <script defer src="../core/pipeline-context.js"></script>
   <script defer src="../core/operation-ingest.js"></script>
+  <script defer src="../core/settings-store.js"></script>
   <script defer src="../core/cam-core.js"></script>
+  <script defer src="../core/app-controller.js"></script>
   <script defer src="../core/cam-controller.js"></script>
   <script defer src="../core/file-rules.js"></script>
   <script defer src="../core/custom-files.js"></script>

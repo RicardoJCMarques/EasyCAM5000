@@ -11,16 +11,16 @@
 
 /**
  * Architecture:
- *  config.constants - Frozen at runtime (Object.freeze). Algorithmic thresholds,
- *                     format specs, engine limits, UI schema. Never saved or exported.
- *  config.defaults  - Factory-reset values for all user-facing settings. Cloned by
- *                     CamCore.loadSettings which merges saved settings over the clone.
+ * config.constants - Frozen at runtime (Object.freeze). Values two or more modules
+ *  read, format specs and limits, the UI schema. A tunable one module reads is a
+ *  constant at the top of that module. Never saved or exported.
+ * config.defaults  - Factory-reset values for all user-facing settings. Cloned by
+ *  CamCore.loadSettings which merges saved settings over the clone.
  */
-// `window` does not exist in a Web Worker. field-worker.js does NOT load this
-// file - it installs a function-stripped snapshot of `constants` from the job
-// payload as self.CAMConfig before importScripts, so the worker-clean modules
-// bind to a live object. The deep-freeze tail below resolves via globalThis.
-(typeof self !== 'undefined' ? self : window).CAMConfig = {
+// field-worker.js does NOT load this file: it installs a function-stripped snapshot of
+// `constants` from the job payload as self.CAMConfig before importScripts, so the
+// worker-clean modules bind to a live object.
+globalThis.CAMConfig = {
   // ╔═══════════════════════════════════════════════════════════════════════╗
   // ║ MACHINE PARAMETERS                                                    ║
   // ║ Global settings form. The KEY is the settings path; the last segment  ║
@@ -35,6 +35,7 @@
     "gcode.units": { default: "mm", type: "select", category: "post", capability: "supportsUnits", classes: ["router"], options: [{ value: "mm"}, { value: "inch"}] },
     "gcode.lineNumbers": { default: false, type: "checkbox", category: "post", capability: "supportsLineNumbers", classes: ["router"] },
     "gcode.lineNumberStep": { default: 10, type: "number", category: "post", capability: "supportsLineNumbers", classes: ["router"], conditional: "lineNumbers", min: 1, max: 1000, step: 1 },
+    "gcode.arcResolution": { default: 10, type: "number", category: "post", capability: "linearizesArcs", classes: ["router"], min: 1, max: 100, step: 1, unit: "points/mm" }, // Points per mm of arc where the post has no G2/G3
     "gcode.toolLengthCompMode": { default: "none", type: "select", category: "post", source: "tlcModes", classes: ["router"] },
     "gcode.absoluteZ": { default: false, type: "checkbox", category: "post", capability: "supportsAbsoluteZ", classes: ["router"] }, // Machine Z0 is fixed (the bed), not touched off on the stock.
     "machine.stock.thickness": { default: 1.8, type: "number", category: "stock", min: 0.1, step: 0.1, unit: "mm" },
@@ -63,15 +64,26 @@
     "machine.heights.feedHeight": { default: 1 }, // Clearance above Z0 where the G0→G1 handoff occurs.
     "machine.heights.maxSafeDepth": { default: -10.1 }, // Negative Z limit. Deeper values raise a warning at generation.
     "machine.speeds.maxFeed": { default: 2000 },
+    // Motion planning for timed playback; seeds only: the viewer's profile gives them fields.
+    "machine.motion.acceleration": { default: 500 }, // mm/s²
+    "machine.motion.junctionDeviation": { default: 0.01 }, // mm, as Grbl's $11
+    "machine.motion.lookahead": { default: 32 }, // blocks; 0 plans the whole program
+    "machine.motion.dwellUnit": { default: "s" }, // what a dwell's P word counts
+    // Playback (simulation/*), seeds only: each app's profile places the fields where it shows the player
+    "simulation.stockMode": { default: "solid" },
+    "simulation.stockMaterial": { default: "auto" },
+    "simulation.stockDetail": { default: "medium" },
+    "simulation.speed": { default: 10 }, // program seconds per real second, one of constants.simulation.speeds
+    "simulation.follow": { default: true }, // the listing keeps the playing line in view
 
     "gcode.rotaryAxis": { default: "x", type: "select", category: "rotary", classes: ["router"], invalidates: ["rotary"], options: [{ value: "x" }, { value: "y" }], }, // invalidates: the operation types whose generated geometry reads the setting - a change strikes them through.
     "gcode.rotaryChuckSide": { default: "low", type: "select", category: "rotary", classes: ["router"], invalidates: ["rotary"], options: [{ value: "low" }, { value: "high" }], }, // The end of the rotary axis the chuck holds: chuck-end parameters apply there, tail-end ones at the other.
-    "gcode.rotaryRoute": { default: "off", type: "select", category: "rotary", source: "rotaryRoutes", classes: ["router"] }, // 'off' only where the active setup declares no route.
+    "gcode.rotaryRoute": { default: "off", type: "select", category: "rotary", source: "rotaryRoutes", classes: ["router"] }, // "off" only where the active setup declares no route.
     "gcode.indexDwell": { default: 0, type: "number", category: "rotary", min: 0, max: 5, step: 0.1, unit: "s", classes: ["router"] }, // Rotary index settling dwell, SECONDS.
     "gcode.rotaryAxisHeight": { default: null, type: "number", category: "rotary", capability: "supportsAbsoluteZ", classes: ["router"], conditional: "absoluteZ", nullable: true, min: 0, step: 0.1, unit: "mm", }, // Rotation centerline above machine Z0. Unset, absolute Z refuses a 4th-axis export.
 
-    'machine.view.rotaryGrid': { default: true, type: 'checkbox', category: 'rotary', classes: ['router'] }, // The 4th-axis scene's ground grid; display only.
-    'machine.view.rotaryWorkholding': { default: true, type: 'checkbox', category: 'rotary', classes: ['router'] }, // Its chuck and tailstock; display only.
+    "machine.view.rotaryGrid": { default: true, type: "checkbox", category: "rotary", classes: ["router"] }, // The 4th-axis scene's ground grid; display only.
+    "machine.view.rotaryWorkholding": { default: true, type: "checkbox", category: "rotary", classes: ["router"] }, // Its chuck and tailstock; display only.
 
     "laser.activeProfile": { default: "xtoolstudio", type: "select", category: "laser", source: "laserProfiles", classes: ["laser"] },
     "laser.spotSize": { default: 0.02, type: "number", category: "laser", min: 0.01, max: 1, step: 0.01, unit: "mm", classes: ["laser"] },
@@ -96,7 +108,11 @@
     // ────────────────────────────────────────────────────────────────────
     precision: {
       epsilon: 1e-9, // Floating-point near-zero. Guard divisions, cross-product zero checks.
-      coordinate: 0.001, // Coordinate tolerance (mm): closer than this is the same point. Booleans quantize separately, at 1/clipper2scale.
+      coordinate: 0.001, // Coordinate tolerance (mm): closer than this is the same point. Booleans quantize separately, on the geometry.clipperScale grid.
+      // Squared distance (mm²) under which the arc reconstructor merges two
+      // vertices. It stays below one Clipper grid step squared, so only exact
+      // duplicates merge; ClipperWrapper.initialize refuses to start otherwise.
+      duplicateSq: 1e-9,
       rdpSimplification: 1e-4, // 2D polyline RDP tolerance.
       scalarField: 1e-4 // Height/radius comparison threshold for Float32 terrain fields.
     },
@@ -130,10 +146,10 @@
       branchDepthFactor: 1.5,
       // Corner-hood gate: minimum SIGNED tangent-direction change across
       // the corner window for a boundary vertex to be a corner. Signed,
-      // not per-vertex: 0.01mm tessellation on a 0.001mm coordinate grid
-      // carries ~5deg of direction noise per chord, so single vertices on
-      // a smooth wall clear any per-vertex threshold. Those spikes are
-      // zero-mean and cancel across the window; a real corner does not.
+      // not per-vertex: rounding short chords to the coordinate grid tilts
+      // each one a little, so single vertices on a smooth wall can clear a
+      // per-vertex threshold. Those tilts are zero-mean and cancel across
+      // the window; a real corner does not.
       // Gates BOTH the resampler's keep decision and the spoke pass, which
       // have to agree or a kept corner never ramps. Deliberately not the
       // user's vcarveCornerAngle - that is contact separation for rib
@@ -184,21 +200,29 @@
     // GEOMETRY ENGINE
     // ────────────────────────────────────────────────────────────────────
     geometry: {
-      segments: {
-        // Pipeline tessellation only (Clipper input + arc reconstruction).
-        // TODO(tessellation) - counts should follow feature size: only arcs
-        // that get reconstructed need this density, and everything else is
-        // simplified afterwards.
-        targetLength: 0.01,
-        minCircle: 256,
-        maxCircle: 2048,
-        minArc: 200,
-        maxArc: 2048,
-        minEndCap: 32,
-        maxEndCap: 256,
-        defaultMinSegments: 16,
-        defaultFallbackSegments: { min: 32, max: 128 }
-      }
+      // Clipper2 runs on integers: every boolean and offset multiplies mm by
+      // this and divides the result back. 10,000 puts the grid at 0.1 µm, so
+      // rounding moves a vertex at most 0.07 µm: 7% of precision.coordinate
+      // (70% at 1,000). Bounds, for an app that needs another value:
+      // - precision.duplicateSq must stay below (1 / clipperScale)²: true up to
+      //   ~31,600 with 1e-9 (ClipperWrapper.initialize checks it).
+      // - Clipper2 tests turns with double products of coordinate differences,
+      //   exact while those stay under ~9.5e7 grid units: 9.5 m of part here.
+      // - Offset round joins take their tolerance in mm (segments.tolerance),
+      //   so the scale does not change their density.
+      clipperScale: 10000,
+      // Pipeline tessellation: Clipper input, arc reconstruction and laser
+      // hatching. Every chord stays within `tolerance` (mm) of its curve, so a
+      // full turn of radius r takes π / acos(1 - tolerance / r) chords, rounded
+      // up to a multiple of 16 and held to [minPerTurn, maxPerTurn]: 32 at
+      // r = 0.1, 112 at r = 1, 320 at r = 10, 1008 at r = 100. Béziers and
+      // elliptical arcs keep the same tolerance.
+      // - tolerance plus Clipper's rounding (0.71 / clipperScale mm) stays under
+      //   precision.coordinate: the arc reconstructor tests points against
+      //   their curve at that distance.
+      // - minPerTurn 32 keeps each vertex's turn at 11.25° or less, under the
+      //   V-Carve resampler's corner angle (vcarve.resampleCornerAngle, 20°).
+      segments: { tolerance: 0.0005, minPerTurn: 32, maxPerTurn: 2048 }
     },
     // ────────────────────────────────────────────────────────────────────
     // RENDERER ENGINE
@@ -233,14 +257,14 @@
       es: 'Español',
       fr: 'Français',
       de: 'Deutsch',
-      ar: 'العربية' // REVIEW - Double check if this is the correct language name translation - No RTL yet
+      ar: 'العربية' // NOTE - RTL styling not implemented in .css yet but it's tagged on the html and browsers mirror UI automatically.
     },
     // ────────────────────────────────────────────────────────────────────
     // POST-PROCESSOR SETUPS
     // ────────────────────────────────────────────────────────────────────
     // The shipped setups in  order Machine Settings lists them. The ids
     // are stored in settings and no custom setup may reuse one.
-    setups: ['grbl', 'makera', 'grblhal', 'uccnc', 'marlin', 'mach3', 'linuxcnc', 'roland', 'fanuc', 'winpcnc'],
+    setups: ['grbl', 'makera', 'grblhal', 'g2core', 'tinyg', 'uccnc', 'marlin', 'mach3', 'linuxcnc', 'roland', 'fanuc', 'winpcnc'],
     // ────────────────────────────────────────────────────────────────────
     // G-CODE COMMENT TEXT
     // ────────────────────────────────────────────────────────────────────
@@ -281,6 +305,108 @@
       'ı': 'i',
     },
     // ────────────────────────────────────────────────────────────────────
+    // FILE FORMATS
+    // ────────────────────────────────────────────────────────────────────
+    // Each format a page can take: its extensions, how its head is sniffed and
+    // its parser's tunables. core/file-formats.js routes files by them.
+    formats: {
+      gcode: {
+        extensions: ['.nc', '.ngc', '.gcode', '.gc', '.g', '.tap', '.cnc', '.iso', '.eia', '.mpt', '.din'],
+        sniff: { bytes: 4096, blocks: 3 }, // a file is G-code when its head holds this many G or M blocks
+        noteLength: 200, // longer comments are not read for notes
+        // Arc ends may miss the circle by rounding: grbl's limits. Past the last one the block is no arc.
+        arcRadiusTolerance: 0.005, // mm
+        arcRadiusRelative: 0.001,
+        arcRadiusLimit: 0.5, // mm
+        // Control parameters the file does not carry; they shape how a peck is drawn and timed, not where the hole is
+        peckClearance: 0.5, // mm above the last depth where G83 feeds again
+        chipBreak: 0.25, // mm G73 backs off
+        // Job notes: `(easycam <kind> key=value ...)` comments that describe the job once
+        // (CamCore.describeJob), for operators and for a viewer to read back. Keys match
+        // case-insensitively; a list types a key as one of its ids, 'id' as a free lower-case id,
+        // 'toolType' as one of ToolProfile.TYPES, 'text' as free text (quoted when it holds
+        // spaces), 'list' as numbers joined by commas. `version` rises only when a key changes
+        // meaning.
+        jobNotes: {
+          prefix: 'easycam',
+          version: 1,
+          // Version 1 files name these kinds header and operation
+          aliases: { header: 'job', operation: 'op' },
+          // The keys naming one note of a kind: a note split across lines repeats them
+          identity: { tool: ['n'], op: ['n'], hole: ['op', 'n'] },
+          kinds: {
+            job: { v: 'int', app: 'id', post: 'id', dwell: ['s', 'ms'], units: ['mm', 'inch'], date: 'text' },
+            tool: {
+              n: 'int',
+              type: 'toolType',
+              diameter: 'number',
+              cornerRadius: 'number',
+              tipDiameter: 'number',
+              angle: 'number',
+              halfAngle: 'number',
+              pointAngle: 'number',
+              effectiveDiameter: 'number',
+              cuttingLength: 'number',
+              shankDiameter: 'number',
+              totalLength: 'number',
+              flutes: 'int',
+              holderDiameter: 'number',
+              holderStickout: 'number',
+              name: 'text'
+            },
+            stock: {
+              shape: ['box', 'cylinder'],
+              minX: 'number',
+              minY: 'number',
+              minZ: 'number',
+              maxX: 'number',
+              maxY: 'number',
+              maxZ: 'number',
+              diameter: 'number'
+            },
+            rotary: {
+              route: ['a-word', 'a-linear', 'wrapped-linear'],
+              axis: ['x', 'y'],
+              z: 'number',
+              diameter: 'number',
+              faces: 'list'
+            },
+            op: {
+              n: 'int',
+              type: 'id',
+              tool: 'int',
+              file: 'text',
+              feed: 'number',
+              plunge: 'number',
+              spindle: 'number',
+              depth: 'number',
+              step: 'number',
+              stepover: 'number',
+              roughStepover: 'number',
+              finishStepover: 'number',
+              zmin: 'number'
+            },
+            hole: {
+              op: 'int',
+              n: 'int',
+              size: 'number',
+              slots: 'int',
+              tool: 'int',
+              diameter: 'number',
+              feed: 'number',
+              plunge: 'number',
+              spindle: 'number'
+            }
+          }
+        }
+      }
+    },
+    // SIMULATION
+    // Playback (simulation/*, the playback bar)
+    simulation: {
+      speeds: [1, 2, 5, 10, 25, 50, 100, 200] // playback speeds offered, program seconds per real second
+    },
+    // ────────────────────────────────────────────────────────────────────
     // LASER PROFILES
     // ────────────────────────────────────────────────────────────────────
     // The shipped profiles in order Machine Settings lists them. The ids
@@ -294,17 +420,8 @@
       theme: 'cam-theme',
       language: 'cam-language',
       // Custom files, one key per entry: cam-custom:<kind>:<id> (core/custom-files.js)
-      custom: 'cam-custom',
-      // App-specific - call with app name from profile
-      // e.g. storageKeys.forApp('easyshape5000').settings
-      forApp: function(appName) {
-        const prefix = appName.toLowerCase().replace(/[^a-z0-9]/g, '');
-        return {
-          settings: `${prefix}-settings`,
-          hideWelcome: `${prefix}-hide-welcome`,
-        };
-      },
-    },
+      custom: 'cam-custom'
+    }
   },
 
 
@@ -455,7 +572,12 @@
         }
       },
       tabs: {
-        minTabLength: 5
+        // Shortest straight segment that may hold a tab (mm); it must also be
+        // at least one tab wide (tab width + tool diameter).
+        minTabLength: 5,
+        // How far a tab may slide off its even spot to sit on a straight, as a
+        // fraction of the spacing between tabs.
+        snapReach: 1 / 3
       }
     },
     // ────────────────────────────────────────────────────────────────────
@@ -493,14 +615,6 @@
       // dynamically imported, so they read window.CAMConfig at module
       // load with this value.
       preview3D: {
-        // mm per chord when linearizing an arc command or wrapping a
-        // developed rotary segment. Preview fidelity and simulator
-        // timing only; the exported arc is never touched.
-        arcSegmentLength: 0.4,
-        // Max deviation from the true arc, mm. Baked line geometry
-        // cannot re-flatten on zoom the way ctx.arc() does, so this
-        // is what stops circles reading as polygons when zoomed in.
-        arcSagitta: 0.02,
         // WebGPURenderer construction.
         antialias: true,
         forceWebGL: false, // Force Three's WebGL2 rendering pipeline instead of WebGPU
@@ -542,7 +656,6 @@
       // an entry whose action no app registers is skipped by applyTable,
       // so a verb one app lacks costs nothing and arrives free the day
       // it gains it. Only bindings unique to one app belong in a profile.
-      // REVIEW - This list seems a bit pointless? Can this be made more useful or should it be removed?
       shortcuts: [
         // View
         { combo: "F2", action: "toggle3D" },
@@ -609,7 +722,6 @@
 // Deep-freeze the constants subtree. Accidental mutation throws in strict mode
 // and silently fails in sloppy mode. Defaults stay mutable: the debug toggle
 // writes D.debug.enabled at runtime, and CamCore.loadSettings works on a clone.
-// Uses globalThis for cross-environment compatibility (browser + Node/test).
 // ────────────────────────────────────────────────────────────────────────────
 (function deepFreeze(obj) {
   Object.freeze(obj);
@@ -617,4 +729,4 @@
     var value = obj[keys[i]];
     if (value && typeof value === 'object' && !Object.isFrozen(value)) deepFreeze(value);
   }
-})((typeof globalThis !== 'undefined' ? globalThis : window).CAMConfig.constants);
+})(globalThis.CAMConfig.constants);

@@ -13,12 +13,13 @@
   'use strict';
 
   const ROOT = (typeof self !== 'undefined') ? self : window;
+  const C = ROOT.CAMConfig.constants;
   const D = ROOT.CAMConfig.defaults;
   const debugState = D.debug;
 
   class ClipperWrapper {
-    constructor({ clipper2scale }) {
-      this.scale = clipper2scale; // REVIEW - If this is applied before clipper and reverted after, scaling can be larger?
+    constructor() {
+      this.scale = C.geometry.clipperScale; // The integer grid every boolean runs on: mm × scale
       this.clipper2 = null;
       this.initialized = false;
       this.supportsZ = false;
@@ -38,6 +39,9 @@
 
     async initialize() {
       try {
+        if (!(C.precision.duplicateSq * this.scale * this.scale < 1)) {
+          throw new Error(`precision.duplicateSq (${C.precision.duplicateSq} mm²) must stay below one Clipper grid step squared (${1 / (this.scale * this.scale)} mm²)`);
+        }
         if (typeof Clipper2ZFactory === 'undefined') throw new Error('Clipper2ZFactory not found');
         const clipper2Core = await Clipper2ZFactory();
         if (!clipper2Core) throw new Error('Failed to load Clipper2 core module');
@@ -106,29 +110,7 @@
       try {
         const input = new Paths64();
         objects.push(input);
-        // Convert JS paths to Clipper paths - process ALL contours
-        paths.forEach(path => {
-          if (path.contours && path.contours.length > 0) {
-            path.contours.forEach(contour => {
-              const clipperPath = this.jsPathToClipper(contour.points, path.properties?.sourceId || 0);
-              if (clipperPath) {
-                input.push_back(clipperPath);
-                objects.push(clipperPath);
-              }
-            });
-          } else if (path.type !== 'path') {
-            const pPath = GeometryUtils.primitiveToPath(path);
-            if (pPath && pPath.contours) {
-              pPath.contours.forEach(contour => {
-                const clipperPath = this.jsPathToClipper(contour.points, path.properties?.sourceId || 0);
-                if (clipperPath) {
-                  input.push_back(clipperPath);
-                  objects.push(clipperPath);
-                }
-              });
-            }
-          }
-        });
+        this.addInputPaths(paths, input, objects);
         const clipper = new Clipper64();
         const solution = new PolyPath64();
         objects.push(clipper, solution);
@@ -149,59 +131,54 @@
     async difference(subjectPaths, clipPaths, fillRule = 'nonzero') {
       const { Paths64, ClipType, FillRule, Clipper64, PolyPath64 } = this.clipper2;
       const objects = [];
-
       try {
         const subjects = new Paths64();
         const clips = new Paths64();
         objects.push(subjects, clips);
-
         // Winding is trusted from upstream - outer=CCW (+1), hole=CW (-1) in Y-up.
-        const addAllContours = (pathsArray, clipperPathsObj) => {
-          pathsArray.forEach(path => {
-            if (path.contours && path.contours.length > 0) {
-              path.contours.forEach(contour => {
-                const clipperPath = this.jsPathToClipper(contour.points, path.properties?.sourceId || 0);
-                if (clipperPath) {
-                  clipperPathsObj.push_back(clipperPath);
-                  objects.push(clipperPath);
-                }
-              });
-            } else if (path.type !== 'path') {
-              const pPath = GeometryUtils.primitiveToPath(path);
-              if (pPath && pPath.contours) {
-                pPath.contours.forEach(contour => {
-                  const clipperPath = this.jsPathToClipper(contour.points, path.properties?.sourceId || 0);
-                  if (clipperPath) {
-                    clipperPathsObj.push_back(clipperPath);
-                    objects.push(clipperPath);
-                  }
-                });
-              }
-            }
-          });
-        };
-
-        addAllContours(subjectPaths, subjects);
-        addAllContours(clipPaths, clips);
-
+        this.addInputPaths(subjectPaths, subjects, objects);
+        this.addInputPaths(clipPaths, clips, objects);
         const clipper = new Clipper64();
         const solution = new PolyPath64();
         objects.push(clipper, solution);
-
         if (subjects.size() > 0) clipper.AddSubject(subjects);
         if (clips.size() > 0) clipper.AddClip(clips);
-
         const fr = fillRule === 'evenodd' ? FillRule.EvenOdd : FillRule.NonZero;
         const success = clipper.ExecutePoly(ClipType.Difference, fr, solution);
-
         if (!success) {
           this.debug('Difference operation failed');
           return [];
         }
-
         return this.polyTreeToJS(solution);
       } finally {
         this.cleanup(objects);
+      }
+    }
+
+    /**
+     * Polygon rings of one primitive for Clipper input. Arcs are chords
+     * (endpoints only), so a contour with arcSegments is tessellated
+     * here; read raw, every arc would be cut to its chord.
+     */
+    inputContours(prim) {
+      const source = prim.contours?.length ? prim : prim.type !== 'path' ? GeometryUtils.primitiveToPath(prim) : null;
+      return (source?.contours || []).map(c => c.arcSegments?.length ? GeometryTessellation.contourArcsToPath(c) : c);
+    }
+
+    /**
+     * Packs every ring of every primitive into a Paths64 with curve
+     * metadata in Z; each path is tracked in objects for cleanup.
+     */
+    addInputPaths(primitives, target, objects) {
+      for (const prim of primitives) {
+        const sourceId = prim.properties?.sourceId || 0;
+        for (const contour of this.inputContours(prim)) {
+          const clipperPath = this.jsPathToClipper(contour.points, sourceId);
+          if (clipperPath) {
+            target.push_back(clipperPath);
+            objects.push(clipperPath);
+          }
+        }
       }
     }
 
@@ -274,7 +251,6 @@
     pointsToPath64Plain(points) {
       const { Path64, Point64 } = this.clipper2;
       if (!points || points.length < 3) return null;
-
       const path = new Path64();
       const Z = BigInt(0);
       try {
@@ -325,25 +301,20 @@
      * @param {Object} [options]
      * @param {'round'|'miter'|'square'|'bevel'} [options.joinType='round']
      * @param {number} [options.miterLimit=2]
-     * @param {number} [options.arcTolerance=0] - model units; 0 lets
-     *        Clipper2 pick (~0.25·|delta|)
+     * @param {number} [options.arcTolerance] - mm a round join may stray
+     *  from its true arc; defaults to geometry.segments.tolerance. Clipper2's
+     *  own default (0) is in grid units, so join density would follow the scale.
      * @returns {Promise<Array<Object>>} primitives with hole hierarchy
      */
     async offsetPaths(primitives, delta, options = {}) {
       if (!primitives || primitives.length === 0) return [];
-
       const { Paths64, ClipType, FillRule, Clipper64, PolyPath64, JoinType, EndType } = this.clipper2;
       const objects = [];
-
       try {
         const input = new Paths64();
         objects.push(input);
-
         for (const prim of primitives) {
-          const contours = (prim.contours && prim.contours.length)
-            ? prim.contours
-            : (GeometryUtils.primitiveToPath(prim)?.contours || []);
-          for (const contour of contours) {
+          for (const contour of this.inputContours(prim)) {
             const path = this.pointsToPath64Plain(contour.points);
             if (path) {
               input.push_back(path);
@@ -352,38 +323,32 @@
           }
         }
         if (input.size() === 0) return [];
-
         const jt = {
           round:  JoinType.Round,
           miter:  JoinType.Miter,
           square: JoinType.Square,
           bevel:  JoinType.Bevel ?? JoinType.Square
         }[options.joinType || 'round'];
-
         const scaledDelta = delta * this.scale;
         const miterLimit = options.miterLimit ?? 2.0;
-        const arcTolerance = (options.arcTolerance ?? 0) * this.scale;
-
+        const arcTolerance = (options.arcTolerance ?? C.geometry.segments.tolerance) * this.scale;
         let offset;
         offset = this.clipper2.InflatePaths64(
           input, scaledDelta, jt, EndType.Polygon,
           miterLimit, arcTolerance);
         objects.push(offset);
-
         // The offsetter returns a FLAT path list. Run it through a
         // union to recover the outer/hole hierarchy so the result has
         // the same shape every other boolean here produces.
         const clipper = new Clipper64();
         const solution = new PolyPath64();
         objects.push(clipper, solution);
-
         clipper.AddSubject(offset);
         const success = clipper.ExecutePoly(ClipType.Union, FillRule.NonZero, solution);
         if (!success) {
           this.debug('Offset union failed');
           return [];
         }
-
         return this.polyTreeToJS(solution);
       } catch (error) {
         console.error('Offset operation failed:', error);
@@ -524,8 +489,8 @@
       });
     }
 
-    /** Get capabilities */ // REVIEW - This naming is odd, outdated?
-    getCapabilities() {
+    /** Get capabilities */ // REVIEW - what is this describing? Improve method naming.
+    describe() {
       return {
         initialized: this.initialized,
         supportsZ: this.supportsZ,
@@ -541,11 +506,8 @@
       };
     }
 
-    // Debug logging
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[ClipperWrapper] ${message}`, data)
-           : console.log(`[ClipperWrapper] ${message}`);
+      DebugLog.log('ClipperWrapper', message, data);
     }
   }
 

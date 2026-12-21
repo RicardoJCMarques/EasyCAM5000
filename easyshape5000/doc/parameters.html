@@ -99,7 +99,7 @@
         "author": { "@id": "https://www.eltryus.design/#organization" },
         "publisher": { "@id": "https://www.eltryus.design/#organization" },
         "datePublished": "2026-06-17",
-        "dateModified": "2026-11-10"
+        "dateModified": "2026-12-21"
       },
       {
         "@type": "BreadcrumbList",
@@ -214,7 +214,7 @@
           <tbody>
             <tr>
               <td><strong>Post-Processor</strong><br><span class="param-condition">Machine class: router</span></td>
-              <td>Grbl, Makera (Carvera), grblHAL, UCCNC, Marlin, Mach3, LinuxCNC, Roland (RML), Fanuc, WinPC-NC</td>
+              <td>Grbl, Makera (Carvera), grblHAL, g2core, TinyG, UCCNC, Marlin, Mach3, LinuxCNC, Roland (RML), Fanuc, WinPC-NC</td>
               <td>Grbl</td>
               <td>Selects the setup for your CNC controller: the G-code it writes and the values these settings start from. A setup can also lock some of them.</td>
             </tr>
@@ -235,6 +235,12 @@
               <td>1 - 1000</td>
               <td>10</td>
               <td>Increment gap between consecutive line numbers (N words). A step of 10 outputs N10, N20, N30… leaving space to insert manual blocks at the machine controller.</td>
+            </tr>
+            <tr>
+              <td><strong>Arc Resolution</strong><br><span class="param-condition">Shown when the post-processor supports it</span><br><span class="param-condition">Machine class: router</span></td>
+              <td>1 - 100 points/mm</td>
+              <td>10</td>
+              <td>This post has no arc commands, so arcs are written as short lines. Points per mm of arc: 10 puts one every 0.1 mm. Higher is smoother, lower makes smaller files. A full circle always gets at least 16.</td>
             </tr>
             <tr>
               <td><strong>Tool Length Offset</strong><br><span class="param-condition">Machine class: router</span></td>
@@ -352,7 +358,7 @@
             </tr>
             <tr>
               <td><strong>4th-Axis Route</strong><br><span class="param-condition">Machine class: router</span></td>
-              <td>Rotary word (A/B in degrees) / Rotary word (A/B in arc mm) / Axis replacement (Y carries arc length) (as the post-processor offers)</td>
+              <td>Rotary word (A/B in degrees) / Rotary word (A/B in arc mm) / Axis replacement (Y carries arc length) / Drawn unwrapped (as the post-processor offers)</td>
               <td>set by the post-processor</td>
               <td>How the 4th axis reaches the machine. 'Rotary word' sends A or B and drops Y - the CAM does the wrapping - in degrees, or in millimeters of arc for a rotary calibrated in linear units. 'Axis replacement' keeps Y carrying millimeters of arc at the reference radius, for a rotary wired to the Y driver with steps/mm calibrated. Only routes your post-processor declares are offered.</td>
             </tr>
@@ -412,6 +418,13 @@
               <td>&mdash;</td>
               <td>Profile Cut, Pocket Clear, Drilling, Engrave, V-Carve, Relief / 2.5D Carve, Rotary / 4th Axis</td>
               <td>The tool's cutting diameter - the widest circle it cuts. On copper isolation and engraving this is seeded with the V-bit's effective width at required depth, because that is what the offset has to use.</td>
+            </tr>
+            <tr>
+              <td><strong>Tip Compensation</strong><br><span class="param-condition">Shown when Multi-Tool Drilling is off</span></td>
+              <td>on / off</td>
+              <td>on</td>
+              <td>Drilling</td>
+              <td>Through holes only: drills deeper by the drill's point so the hole leaves the far face at full width. Uses the tool's point angle, or 118° when the tool has none.</td>
             </tr>
             <tr>
               <td><strong>Multi-Tool Drilling</strong></td>

@@ -14,9 +14,9 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
+  // mm: an arc on a shorter chord, under half a turn, is cut as its chord
+  const MIN_ARC_CHORD = 0.01;
 
   /**
    * Primitive-driven translation router.
@@ -24,14 +24,12 @@
    * (role, tabConfig, type). Drill macro grouping runs as a pre-scan so the
    * MachineProcessor receives one approach/retract cycle per hole regardless of
    * how many concentric passes it contains.
-   *
    * ── COORDINATE CONTRACT (shared by EasyTrace5000 & EasyShape5000) ──
    * Input geometry (operation.offsets[].primitives) is ALWAYS in PIPELINE
    * SPACE: file/workspace coordinates, pre-global-transform, pre-origin.
    * Per-node scene-graph transforms have already been baked upstream
    * (EasyShape: OperationBucket.syncPrimitives; EasyTrace: identity until
    * per-object transforms land - same future code path).
-   *
    * This translator is the ONE AND ONLY place geometry crosses into
    * MACHINE SPACE. It applies a single combined matrix:
    *  machineMatrix = T(-origin) ⊗ workspaceMatrix
@@ -39,7 +37,6 @@
    * Everything downstream (ToolpathOptimizer, MachineProcessor,
    * GCodeGenerator) operates in machine coordinates and performs NO
    * further coordinate math.
-   *
    * transforms.machineIsIdentity short-circuits applyTransforms so
    * untransformed jobs (typical EasyShape session with origin at 0,0)
    * pay zero matrix cost and zero point allocations.
@@ -368,7 +365,6 @@
         chain.metadata.isClosed = false;
         chain.metadata.isSimpleCircle = false;
         chain.metadata.staydownChain = true;
-        chain.metadata.chainRings = welded.length;
         chain.metadata.perLevelReturn = 'retract';
         chain.metadata.optimization = {
           linkType: 'rapid',
@@ -461,10 +457,6 @@
         return [];
       }
 
-      const startPoint = points[0];
-      const endPoint = points[points.length - 1];
-      const slotLength = Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y);
-
       const drillMillCtx = { ...ctx, isDrillMilling: true };
       const plan = this.createPurePlan(contour, drillMillCtx, false, false, false);
       if (!plan || !plan.metadata.exitPoint) {
@@ -476,7 +468,6 @@
       plan.metadata.primitiveType = 'centerline_slot';
       plan.metadata.isCenterlinePath = true;
       plan.metadata.isDrillMilling = true;
-      plan.metadata.slotLength = slotLength;
 
       // Same order every other drill path uses: the primitive's stamped
       // diameter wins, the operation tool is the fallback.
@@ -517,9 +508,7 @@
       if (!op.warnings.some(w => w?.message?.key === message.key)) op.warnings.push({ message, severity: 'warning', source: 'translator' });
     }
 
-    /**
-     * Standard Multi-Depth Routing & Tabbing
-     */
+    // Standard Multi-Depth Routing & Tabbing
 
     processStandardContour(contour, primitive, ctx, isHole, parentShapeKey, featureId, parentPass) {
       const shapeKey = parentShapeKey ?? primitive.properties?.shapeKey ?? null;
@@ -590,9 +579,7 @@
       return [plan];
     }
 
-    /**
-     * Core Translation Utilities
-     */
+    // Core Translation Utilities
 
     /**
      * Writes the tool identity onto a plan and returns the group-key
@@ -683,8 +670,11 @@
       // Set metadata
       plan.metadata.operationId = ctx.operationId;
       plan.metadata.operationType = ctx.operationType;
-      plan.metadata.depthLevels = ctx.computed.depthLevels; // Pass depths for MachineProcessor
-      plan.metadata.finalDepth = strategy.cutDepth;
+      const depthLevels = ctx.computed.depthLevels;
+      if (depthLevels?.length) {
+        plan.metadata.depthLevels = depthLevels;
+        plan.metadata.cutDepth = depthLevels[depthLevels.length - 1];
+      }
       plan.metadata.feedRate = cutting.feedRate;
       plan.metadata.plungeRate = cutting.plungeRate;
       plan.metadata.entryType = strategy.entryType;
@@ -781,19 +771,13 @@
         metadata.center = geometry.center;
         metadata.radius = geometry.radius;
       } else if (type === 'obround') {
-        const isHorizontal = geometry.width > geometry.height;
-        const startAngle = isHorizontal ? (Math.PI / 2) : Math.PI;
         const obroundData = this.getObroundData(geometry);
         metadata.obroundData = obroundData;
-        metadata.entryPoint = {
-          x: obroundData.startCapCenter.x + obroundData.slotRadius * Math.cos(startAngle),
-          y: obroundData.startCapCenter.y + obroundData.slotRadius * Math.sin(startAngle)
-        };
+        metadata.entryPoint = { ...obroundData.pA };
         metadata.exitPoint = { ...metadata.entryPoint };
         metadata.isClosedLoop = true;
         metadata.isSimpleCircle = false;
         metadata.primitiveType = 'obround';
-        metadata.obroundData = obroundData;
         metadata.center = obroundData.startCapCenter;
         metadata.radius = obroundData.slotRadius;
       } else if (type === 'arc') {
@@ -812,8 +796,6 @@
             metadata.exitPoint = { ...points[points.length - 1] };
           }
           metadata.primitiveType = 'path';
-          // Check for arc segments
-          metadata.hasArcs = geometry.arcSegments && geometry.arcSegments.length > 0;
           // Reconstructor isFullCircle metadata is authoritative;
           // detectClosedArcCircle covers contours without that flag.
           const arc0 = geometry.arcSegments?.[0];
@@ -892,53 +874,30 @@
       );
     }
 
-    /** Translate obround to cutting commands (2 lines, 2 arcs) */
+    /**
+     * Obround to cutting commands: two sides and two CW cap arcs (climb)
+     * from pA back to pA. Points go through the machine transform first;
+     * a mirror turns the walk CCW, so it then runs backwards.
+     */
     translateObround(plan, primitive, feedRate) {
       const transforms = plan.metadata.transforms;
-      const slotRadius = Math.min(primitive.width, primitive.height) / 2;
-      const isHorizontal = primitive.width > primitive.height;
-      let startCapCenter, endCapCenter;
-      if (isHorizontal) {
-        const centerY = primitive.position.y + primitive.height / 2;
-        startCapCenter = { x: primitive.position.x + slotRadius, y: centerY };
-        endCapCenter = { x: primitive.position.x + primitive.width - slotRadius, y: centerY };
+      const o = this.getObroundData(primitive);
+      const cS = this.applyTransforms(o.startCapCenter, transforms);
+      const cE = this.applyTransforms(o.endCapCenter, transforms);
+      const pA = this.applyTransforms(o.pA, transforms);
+      const pB = this.applyTransforms(o.pB, transforms);
+      const pC = this.applyTransforms(o.pC, transforms);
+      const pD = this.applyTransforms(o.pD, transforms);
+      if (!transforms?.windingFlipped) {
+        plan.addLinear(pD.x, pD.y, undefined, feedRate);
+        plan.addArc(pC.x, pC.y, undefined, cE.x - pD.x, cE.y - pD.y, true, feedRate);
+        plan.addLinear(pB.x, pB.y, undefined, feedRate);
+        plan.addArc(pA.x, pA.y, undefined, cS.x - pB.x, cS.y - pB.y, true, feedRate);
       } else {
-        const centerX = primitive.position.x + primitive.width / 2;
-        startCapCenter = { x: centerX, y: primitive.position.y + slotRadius };
-        endCapCenter = { x: centerX, y: primitive.position.y + primitive.height - slotRadius };
-      }
-      // Transform centers
-      startCapCenter = this.applyTransforms(startCapCenter, transforms);
-      endCapCenter = this.applyTransforms(endCapCenter, transforms);
-      const startAngle1 = isHorizontal ? (Math.PI / 2) : Math.PI;
-      const endAngle1 = isHorizontal ? (3 * Math.PI / 2) : (2 * Math.PI);
-      const startAngle2 = isHorizontal ? (-Math.PI / 2) : 0;
-      const endAngle2 = isHorizontal ? (Math.PI / 2) : Math.PI;
-      const pA_x = startCapCenter.x + slotRadius * Math.cos(startAngle1);
-      const pA_y = startCapCenter.y + slotRadius * Math.sin(startAngle1);
-      const pB_x = startCapCenter.x + slotRadius * Math.cos(endAngle1);
-      const pB_y = startCapCenter.y + slotRadius * Math.sin(endAngle1);
-      const pC_x = endCapCenter.x + slotRadius * Math.cos(startAngle2);
-      const pC_y = endCapCenter.y + slotRadius * Math.sin(startAngle2);
-      const pD_x = endCapCenter.x + slotRadius * Math.cos(endAngle2);
-      const pD_y = endCapCenter.y + slotRadius * Math.sin(endAngle2);
-      const i1 = startCapCenter.x - pA_x;
-      const j1 = startCapCenter.y - pA_y;
-      const i2 = endCapCenter.x - pC_x;
-      const j2 = endCapCenter.y - pC_y;
-
-      // Always CW for climb milling
-      const actualClockwise = true;
-      if (actualClockwise) {
-        plan.addLinear(pD_x, pD_y, undefined, feedRate);
-        plan.addArc(pC_x, pC_y, undefined, i2, j2, true, feedRate);
-        plan.addLinear(pB_x, pB_y, undefined, feedRate);
-        plan.addArc(pA_x, pA_y, undefined, i1, j1, true, feedRate);
-      } else {
-        plan.addArc(pB_x, pB_y, undefined, i1, j1, false, feedRate);
-        plan.addLinear(pC_x, pC_y, undefined, feedRate);
-        plan.addArc(pD_x, pD_y, undefined, i2, j2, false, feedRate);
-        plan.addLinear(pA_x, pA_y, undefined, feedRate);
+        plan.addArc(pB.x, pB.y, undefined, cS.x - pA.x, cS.y - pA.y, true, feedRate);
+        plan.addLinear(pC.x, pC.y, undefined, feedRate);
+        plan.addArc(pD.x, pD.y, undefined, cE.x - pC.x, cE.y - pC.y, true, feedRate);
+        plan.addLinear(pA.x, pA.y, undefined, feedRate);
       }
     }
 
@@ -960,19 +919,11 @@
       // Add Linear move to Start
       plan.addLinear(start.x, start.y, undefined, feedRate);
       // Check for collapsed arc (Safety)
-      const minArcChordLength = 0.01;
       const chordDistance = Math.hypot(end.x - start.x, end.y - start.y);
-      // Signed sweep via the shared normalizer.
-      const sweep = ToolpathPlan.normalizeArcSweep({
-        sweepAngle: primitive.sweepAngle,
-        startAngle: primitive.startAngle,
-        endAngle: primitive.endAngle,
-        clockwise: isClockwise,
-        chord: chordDistance,
-        radius: primitive.radius
-      });
+      // The angles are pre-transform, so they pair with the pre-transform direction
+      const sweep = GeometryTessellation.sweepOf(primitive);
       // Only skip if the chord AND the sweep are both tiny
-      if (chordDistance < minArcChordLength && Math.abs(sweep) < Math.PI) {
+      if (chordDistance < MIN_ARC_CHORD && Math.abs(sweep) < Math.PI) {
         plan.addLinear(end.x, end.y, undefined, feedRate);
         return;
       }
@@ -986,7 +937,6 @@
       const transforms = plan.metadata.transforms;
       const isClosed = plan.metadata.isClosed;
       const arcSegments = contour.arcSegments || [];
-      const minArcChordLength = 0.01;
       const minLinearLength = 0.001;
       // Build arc map
       const arcMap = new Map();
@@ -1014,11 +964,9 @@
       let startPoint = this.applyTransforms(points[0], transforms);
       while (segmentsDrawn < segmentsToDraw) {
         const arc = arcMap.get(i);
-        // An arcSegment spans startIndex..endIndex and REPLACES every
-        // point between them. Adjacent indices are the span === 1 case;
-        // tessellated spans (obround caps, primitiveToPath's arc) are
-        // the rest. Rejecting a span emits its tessellation as chords -
-        // correct geometry, silently faceted G-code.
+        // Arcs are chords: endIndex is the next vertex, or 0 for the arc that
+        // closes the ring, so arcSpan is 1. An arc without centre or radius
+        // is cut as its straight chord.
         let arcEnd = -1;
         let arcSpan = 0;
         if (arc && Number.isInteger(arc.endIndex)) {
@@ -1030,16 +978,9 @@
         const endPoint = this.applyTransforms(points[nextIndex], transforms);
         if (useArc) {
           const chordDistance = Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y);
-          const sweep = ToolpathPlan.normalizeArcSweep({
-            sweepAngle: arc.sweepAngle,
-            startAngle: arc.startAngle,
-            endAngle: arc.endAngle,
-            clockwise: arc.clockwise,
-            chord: chordDistance,
-            radius: arc.radius
-          });
+          const sweep = GeometryTessellation.sweepOf(arc);
           // Allow arcs with a tiny chord IF their sweep angle is massive (e.g., a full circle)
-          if (chordDistance >= minArcChordLength || Math.abs(sweep) >= Math.PI) {
+          if (chordDistance >= MIN_ARC_CHORD || Math.abs(sweep) >= Math.PI) {
             const transformedCenter = this.applyTransforms(arc.center, transforms);
             const i_val = transformedCenter.x - startPoint.x;
             const j_val = transformedCenter.y - startPoint.y;
@@ -1173,47 +1114,30 @@
       return false;
     }
 
-    /**
-     * Geometry Utilities
-     */
+    // Geometry Utilities
 
-    /** Extracts dimensional data from an obround primitive. */
+    /**
+     * Slot-macro data for an obround: cap centres, radius and the four
+     * tangent points. pA/pD lie left of start → end, pB/pC right; the
+     * CCW macro walks pB → pC → end cap → pD → pA → start cap.
+     */
     getObroundData(primitive) {
       if (primitive.type !== 'obround') return null;
-      const slotRadius = Math.min(primitive.width, primitive.height) / 2;
-      const isHorizontal = primitive.width > primitive.height;
-      let startCapCenter, endCapCenter;
-      // Define points A, B, C, D locally to ensure consistency with entryPoint logic
-      let pA, pB, pC, pD;
-      if (isHorizontal) {
-        const centerY = primitive.position.y + primitive.height / 2;
-        startCapCenter = { x: primitive.position.x + slotRadius, y: centerY };
-        endCapCenter = { x: primitive.position.x + primitive.width - slotRadius, y: centerY };
-        // Horizontal: pA is Top-Left relative to start cap (90 deg)
-        pA = { x: startCapCenter.x, y: startCapCenter.y + slotRadius };
-        pB = { x: startCapCenter.x, y: startCapCenter.y - slotRadius };
-        pC = { x: endCapCenter.x, y: endCapCenter.y - slotRadius };
-        pD = { x: endCapCenter.x, y: endCapCenter.y + slotRadius };
-      } else {
-        const centerX = primitive.position.x + primitive.width / 2;
-        startCapCenter = { x: centerX, y: primitive.position.y + slotRadius };
-        endCapCenter = { x: centerX, y: primitive.position.y + primitive.height - slotRadius };
-        // Vertical: pA is Left-Middle relative to start cap (180 deg)
-        pA = { x: startCapCenter.x - slotRadius, y: startCapCenter.y };
-        pB = { x: startCapCenter.x + slotRadius, y: startCapCenter.y };
-        pC = { x: endCapCenter.x + slotRadius, y: endCapCenter.y };
-        pD = { x: endCapCenter.x - slotRadius, y: endCapCenter.y };
-      }
+      const f = GeometryPoints.obroundFrame(primitive);
+      const r = f.radius;
+      const ox = f.nx * r;
+      const oy = f.ny * r;
       return {
         position: primitive.position,
         width: primitive.width,
         height: primitive.height,
-        isHorizontal: isHorizontal,
-        slotRadius: slotRadius,
-        startCapCenter: startCapCenter,
-        endCapCenter: endCapCenter,
-        // Pass pre-calculated corners
-        pA, pB, pC, pD
+        slotRadius: r,
+        startCapCenter: f.start,
+        endCapCenter: f.end,
+        pA: { x: f.start.x + ox, y: f.start.y + oy },
+        pB: { x: f.start.x - ox, y: f.start.y - oy },
+        pC: { x: f.end.x - ox, y: f.end.y - oy },
+        pD: { x: f.end.x + ox, y: f.end.y + oy }
       };
     }
 
@@ -1230,9 +1154,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[GeometryTranslator] ${message}`, data)
-           : console.log(`[GeometryTranslator] ${message}`);
+      DebugLog.log('GeometryTranslator', message, data);
     }
   }
 

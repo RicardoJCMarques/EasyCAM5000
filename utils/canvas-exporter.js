@@ -608,16 +608,17 @@
           appendRelLine(pts[i].x, pts[i].y);
         }
         const end = pts[arc.endIndex];
-        // Use pre-computed sweepAngle if available (stitched paths), otherwise calculate from angles (regular geometry)
-        let span = arc.sweepAngle;
-        if (span === undefined) {
-          span = arc.endAngle - arc.startAngle;
-          if (arc.clockwise && span > 0) span -= 2 * Math.PI;
-          if (!arc.clockwise && span < 0) span += 2 * Math.PI;
-        }
-        const large = Math.abs(span) > Math.PI ? 1 : 0;
+        const span = GeometryTessellation.sweepOf(arc);
         const sweep = arc.clockwise ? 0 : 1;
         const rx = this.formatNumber(arc.radius, prec);
+        // One SVG arc cannot end where it starts: a full turn goes through the opposite point
+        const full = Math.abs(span) >= 2 * Math.PI;
+        if (full) {
+          const mx = this.formatNumber(2 * arc.center.x - cx, prec);
+          const my = this.formatNumber(2 * arc.center.y - cy, prec);
+          d += `A${rx} ${rx} 0 0 ${sweep} ${mx} ${my}`;
+        }
+        const large = !full && Math.abs(span) > Math.PI ? 1 : 0;
         const ex = this.formatNumber(end.x, prec);
         const ey = this.formatNumber(end.y, prec);
         d += `A${rx} ${rx} 0 ${large} ${sweep} ${ex} ${ey}`;
@@ -640,36 +641,26 @@
       const sy = prim.center.y + prim.radius * Math.sin(prim.startAngle);
       const ex = prim.center.x + prim.radius * Math.cos(prim.endAngle);
       const ey = prim.center.y + prim.radius * Math.sin(prim.endAngle);
-      let span = prim.endAngle - prim.startAngle;
-      if (prim.clockwise && span > 0) span -= 2 * Math.PI;
-      if (!prim.clockwise && span < 0) span += 2 * Math.PI;
-      const large = Math.abs(span) > Math.PI ? 1 : 0;
+      const span = GeometryTessellation.sweepOf(prim);
       const sweep = prim.clockwise ? 1 : 0;
-      return `M${f(sx)} ${f(sy)} A${f(prim.radius)} ${f(prim.radius)} 0 ${large} ${sweep} ${f(ex)} ${f(ey)}`;
+      const r = f(prim.radius);
+      // One SVG arc cannot end where it starts: a full turn goes through the opposite point
+      if (Math.abs(span) >= 2 * Math.PI) {
+        const mx = 2 * prim.center.x - sx;
+        const my = 2 * prim.center.y - sy;
+        return `M${f(sx)} ${f(sy)} A${r} ${r} 0 0 ${sweep} ${f(mx)} ${f(my)} A${r} ${r} 0 0 ${sweep} ${f(ex)} ${f(ey)}`;
+      }
+      const large = Math.abs(span) > Math.PI ? 1 : 0;
+      return `M${f(sx)} ${f(sy)} A${r} ${r} 0 ${large} ${sweep} ${f(ex)} ${f(ey)}`;
     }
 
     obroundToD(prim, prec) {
-      const fmt = (n) => this.formatNumber(n, prec);
-      const { x, y } = prim.position;
-      const w = prim.width;
-      const h = prim.height;
-      const r = Math.min(w, h) / 2;
+      const fmt = n => this.formatNumber(n, prec);
+      const f = GeometryPoints.obroundFrame(prim);
+      const r = fmt(f.radius);
+      const at = (c, side) => `${fmt(c.x + side * f.nx * f.radius)} ${fmt(c.y + side * f.ny * f.radius)}`;
       // In Y-flipped coords, sweep=1 for visually correct semicircles
-      if (w > h) {
-        // Horizontal obround
-        return `M${fmt(x + r)} ${fmt(y)}` +
-          `L${fmt(x + w - r)} ${fmt(y)}` +
-          `A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x + w - r)} ${fmt(y + h)}` +
-          `L${fmt(x + r)} ${fmt(y + h)}` +
-          `A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x + r)} ${fmt(y)}Z`;
-      } else {
-        // Vertical obround
-        return `M${fmt(x + w)} ${fmt(y + r)}` +
-          `L${fmt(x + w)} ${fmt(y + h - r)}` +
-          `A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x)} ${fmt(y + h - r)}` +
-          `L${fmt(x)} ${fmt(y + r)}` +
-          `A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x + w)} ${fmt(y + r)}Z`;
-      }
+      return `M${at(f.start, -1)}L${at(f.end, -1)}A${r} ${r} 0 0 1 ${at(f.end, 1)}L${at(f.start, 1)}A${r} ${r} 0 0 1 ${at(f.start, -1)}Z`;
     }
 
     formatNumber(value, precision) {

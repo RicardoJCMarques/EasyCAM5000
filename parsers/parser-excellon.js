@@ -382,8 +382,7 @@
             start: startCoords,
             end: endCoords,
             tool: this.currentTool,
-            diameter: tool.diameter,
-            plated: true
+            diameter: tool.diameter
           });
 
           this.stats.objectsCreated++;
@@ -416,8 +415,7 @@
         type: 'hole',
         position: position,
         tool: this.currentTool,
-        diameter: tool.diameter,
-        plated: true
+        diameter: tool.diameter
       });
 
       this.stats.objectsCreated++;
@@ -443,8 +441,7 @@
         start: start,
         end: end,
         tool: this.currentTool,
-        diameter: tool.diameter,
-        plated: true
+        diameter: tool.diameter
       });
 
       this.stats.objectsCreated++;
@@ -494,7 +491,6 @@
         const width = range.maxX - range.minX;
         const height = range.maxY - range.minY;
         if (width > 1000 || height > 1000) {
-          // REVIEW - This warning is annoying, hide behind this.debug?
           this.warnings.push({
             key: 'messages.parser.largeBoard',
             values: {

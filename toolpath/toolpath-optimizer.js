@@ -17,7 +17,6 @@
   const D = ROOT.CAMConfig.defaults;
   const EPSILON = C.precision.epsilon;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
 
   class ToolpathOptimizer {
     constructor(options = {}) {
@@ -42,6 +41,7 @@
     optimize(pureGeometryPlans, startPos) {
       const startTime = performance.now();
       this.resetStats();
+      this.warnings = [];
       this.stats.originalPathCount = pureGeometryPlans?.length || 0;
       if (!pureGeometryPlans || pureGeometryPlans.length === 0) return [];
       // Group by tool+operation
@@ -209,6 +209,15 @@
         // front of it, and suppresses the wrong retract.
         if (groupOrdered.length > 3) {
           groupOrdered = this.refinePlanOrder(groupOrdered, groupStartPos);
+          currentMachinePos = groupOrdered[groupOrdered.length - 1].metadata.exitPoint;
+        }
+        // The cut that frees the part takes its holes first and its outer contours smallest first,
+        // so the cut that takes the most support runs last; other through cuts take a shape's
+        // holes before its outer.
+        if (groupOrdered.length > 1 && (policy.releasesPart || policy.insideFirst)) {
+          groupOrdered = policy.releasesPart
+            ? this.orderReleaseLast(groupOrdered)
+            : this.orderInsideFirst(groupOrdered);
           currentMachinePos = groupOrdered[groupOrdered.length - 1].metadata.exitPoint;
         }
         // Count staydown links AFTER reordering settles
@@ -461,6 +470,85 @@
     }
 
     /**
+     * Inside-first for through cuts: every hole of a shape is cut before
+     * that shape's outer contour, so the part is not freed while its
+     * insides are still being machined. An outer that would run early
+     * moves to just after its shape's last hole. A plan whose predecessor
+     * changes loses its staydown link, since that link is a contract with
+     * the plan before it.
+     * @param {Array<ToolpathPlan>} plans - one group, already ordered
+     * @returns {Array<ToolpathPlan>}
+     */
+    orderInsideFirst(plans) {
+      const hasKey = k => k !== undefined && k !== null && k !== -1;
+      const lastHole = new Map();
+      plans.forEach((p, i) => {
+        if (p.metadata.isHole && hasKey(p.metadata.shapeKey)) lastHole.set(p.metadata.shapeKey, i);
+      });
+      if (lastHole.size === 0) return plans;
+      const held = new Map();
+      const out = [];
+      plans.forEach((p, i) => {
+        const key = p.metadata.shapeKey;
+        if (!p.metadata.isHole && lastHole.get(key) > i) {
+          if (!held.has(key)) held.set(key, []);
+          held.get(key).push(p);
+          return;
+        }
+        out.push(p);
+        if (lastHole.get(key) === i && held.has(key)) out.push(...held.get(key));
+      });
+      if (held.size === 0) return plans;
+      const prevOf = new Map(plans.map((p, i) => [p, plans[i - 1]]));
+      for (let i = 0; i < out.length; i++) {
+        const opt = out[i].metadata.optimization;
+        if (opt && opt.linkType !== 'rapid' && out[i - 1] !== prevOf.get(out[i])) opt.linkType = 'rapid';
+      }
+      return out;
+    }
+
+    /**
+     * Release order for the cut that frees the part: holes first, in the order the optimizer
+     * found, then outer contours by the area of their bounds, smallest first, so the cut that takes
+     * the most support runs last. A hole whose bounds hold an outer contour (a part inside a
+     * window) sorts with the outers, so the part is cut before its window frees it. A plan moved
+     * off the predecessor its staydown link was made for loses the link.
+     * @param {Array<ToolpathPlan>} plans
+     * @returns {Array<ToolpathPlan>}
+     */
+    orderReleaseLast(plans) {
+      const box = new Map();
+      for (const plan of plans) box.set(plan, plan.metadata.boundingBox ?? plan.computeBounds());
+      const outers = plans.filter(plan => !plan.metadata.isHole);
+      const holds = (hole, outer) => {
+        const a = box.get(hole);
+        const b = box.get(outer);
+        return a.minX <= b.minX && a.minY <= b.minY && a.maxX >= b.maxX && a.maxY >= b.maxY;
+      };
+      const first = plans.filter(plan => plan.metadata.isHole && !outers.some(o => holds(plan, o)));
+      const early = new Set(first);
+      // In µm², so the float noise of equal shapes in different places does not order them
+      const size = plan => {
+        const b = box.get(plan);
+        return Math.round((b.maxX - b.minX) * (b.maxY - b.minY) * 1e6);
+      };
+      const last = plans
+        .filter(plan => !early.has(plan))
+        .map((plan, i) => ({ plan, i, size: size(plan) }))
+        .sort((p, q) => p.size - q.size || p.i - q.i)
+        .map(entry => entry.plan);
+      const out = [...first, ...last];
+      const prevOf = new Map(plans.map((p, i) => [p, plans[i - 1]]));
+      for (let i = 0; i < out.length; i++) {
+        const opt = out[i].metadata.optimization;
+        if (opt && opt.linkType !== 'rapid' && out[i - 1] !== prevOf.get(out[i])) {
+          opt.linkType = 'rapid';
+        }
+      }
+      return out;
+    }
+
+    /**
      * Or-opt refinement over ONE tool/phase group's plan list.
      * Unit of relocation is a BLOCK, not a plan. A plan whose
      * optimization.linkType is 'staydown' has a contract with its
@@ -486,22 +574,24 @@
       // (V-Carve skeletons, dense 2D jobs) from pathological sizes.
       // Beyond the cap the greedy NN order stands - correct, just not
       // or-opt-polished.
-      // TODO(optimizer-scale) - past orOptMaxBlocks the greedy order stands with no word to the user: report it, and run or-opt in a worker for big jobs.
+      // TODO(optimizer-scale) - run or-opt in a worker for big jobs.
       const orOptMax = D.gcode.optimization.orOptMaxBlocks;
-
       // The first plan of a run has no predecessor to stay down from.
       // (optimizePathOrder now guards this too; belt and braces so the
       // block builder and MachineProcessor can never disagree.)
       const firstOpt = plans[0]?.metadata?.optimization;
       if (firstOpt && firstOpt.linkType === 'staydown') firstOpt.linkType = 'rapid';
-
       const blocks = [];
       for (const p of plans) {
         const linked = p.metadata.optimization?.linkType === 'staydown';
         if (linked && blocks.length) blocks[blocks.length - 1].push(p);
         else blocks.push([p]);
       }
-      if (blocks.length < 4 || blocks.length > orOptMax) return plans;
+      if (blocks.length > orOptMax) {
+        this.noteOrderNotRefined(blocks.length, orOptMax);
+        return plans;
+      }
+      if (blocks.length < 4) return plans;
       // Direction is free on a single 3D chain: the V-cone is symmetric
       // and raster lines are direction-agnostic. What decides the end is
       // the approach COST, which charges entry depth as travel - the same
@@ -553,7 +643,12 @@
             const trial = without.slice();
             trial.splice(j, 0, moved);
             const c = routeCost(trial);
-            if (c < bestCost - 1e-6) best = trial; bestCost = c; improved = true; break;
+            if (c < bestCost - 1e-6) {
+              best = trial;
+              bestCost = c;
+              improved = true;
+              break;
+            }
           }
         }
       }
@@ -563,7 +658,7 @@
       // optimizedEntryPoint. reversible() guarantees b.length === 1.
       let pos = startPos;
       for (const b of best) {
-        if (reversible(b) && dist(pos, exitOf(b)) < dist(pos, entryOf(b)) - 1e-6) this.reversePlanCommands(b[0]);
+        if (reversible(b) && approach(pos, exitOf(b), true) < approach(pos, entryOf(b), true) - 1e-6) this.reversePlanCommands(b[0]);
         pos = exitOf(b);
       }
       return best.flat();
@@ -578,9 +673,13 @@
      * touching geometry or stay-down.
      */
     refineRegionOrder(regions, startPos) {
-      // TODO(optimizer-scale) - past orOptMaxBlocks the greedy order stands with no word to the user: report it, and run or-opt in a worker for big jobs.
+      // TODO(optimizer-scale) - run or-opt in a worker for big jobs.
       const orOptMax = D.gcode.optimization.orOptMaxBlocks;
-      if (regions.length < 3 || regions.length > orOptMax) return regions;
+      if (regions.length > orOptMax) {
+        this.noteOrderNotRefined(regions.length, orOptMax);
+        return regions;
+      }
+      if (regions.length < 3) return regions;
       const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
       const cost = (seq) => {
         let pos = startPos, c = 0;
@@ -1475,6 +1574,16 @@
       };
     }
 
+    /** One note per optimize() call, carrying the largest population left in greedy order. */
+    noteOrderNotRefined(count, max) {
+      const note = this.warnings.find(w => w.key === 'messages.toolpaths.orderNotRefined');
+      if (note) {
+        note.values.count = Math.max(note.values.count, count);
+        return;
+      }
+      this.warnings.push({ key: 'messages.toolpaths.orderNotRefined', values: { count, max } });
+    }
+
     resetStats() {
       this.stats = {
         originalPathCount: 0,
@@ -1489,9 +1598,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[Optimizer] ${message}`, data)
-           : console.log(`[Optimizer] ${message}`);
+      DebugLog.log('ToolpathOptimizer', message, data);
     }
   }
 

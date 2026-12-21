@@ -106,13 +106,8 @@
       const hm = ctx.containers[0];
       const o = ctx.jobs[0].genOptions;
       return {
-        generatedAt: Date.now(),
         toolDiameter: o.toolDiameter,
-        toolShape: o.toolShape,
-        reliefDepth: o.totalDepth > 0 ? o.totalDepth : hm.maxH,
-        startDepth: o.startDepth,
         gridCols: hm.cols,
-        gridRows: hm.rows,
         cellSize: hm.cellSize,
         is3DToolpath: true
       };

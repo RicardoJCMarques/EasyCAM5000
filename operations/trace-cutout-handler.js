@@ -15,8 +15,11 @@
   const ROOT = globalThis;
 
   class TraceCutoutHandler extends OffsetOperationHandler {
-    // Base OffsetOperationHandler hooks already handle cutSide-driven offset direction.
-    // No hook overrides needed - cutout is the base case.
+    // Base OffsetOperationHandler hooks already handle cutSide-driven
+    // offset direction; the policy runs the cutout last: holes first, then outlines smallest first.
+    getToolpathPolicy() {
+      return { staydownPartition: 'shape', releasesPart: true };
+    }
 
     /**
      * Classifies raw plotter primitives for cutout operations.
@@ -62,9 +65,9 @@
           this.debug(`${orphans.length} orphan segment(s) flagged for closure prompt`);
         }
       } else if (primitives.length === 1) {
-        const pts = primitives[0].contours?.[0]?.points;
-        if (pts && pts.length >= 3 && GeometryUtils.isClockwise(pts)) {
-          GeometryTopology.reverseContourWinding(primitives[0].contours[0]);
+        const contour = primitives[0].contours?.[0];
+        if (contour?.points?.length && GeometryUtils.isClockwise(contour.points, contour.arcSegments)) {
+          GeometryTopology.reverseContourWinding(contour);
           this.debug('Single cutout primitive reversed to CCW');
         }
       }

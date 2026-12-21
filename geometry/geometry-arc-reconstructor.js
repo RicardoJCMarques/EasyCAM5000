@@ -16,7 +16,7 @@
   const C = ROOT.CAMConfig.constants;
   const PRECISION = C.precision.coordinate;
   const debugState = ROOT.CAMConfig.defaults.debug;
-  const DUPLICATE_SQ  = 1e-9 ; // mm². Below every clipper2scale grid step squared, so only exact duplicates merge. Squared distance so precision.epsilon is a coincidence.
+  const DUPLICATE_SQ = C.precision.duplicateSq; // Exact duplicates only
 
   class ArcReconstructor {
     constructor() {
@@ -95,8 +95,7 @@
           if (isLoneContour) {
             return [new CirclePrimitive(ring.center, ring.radius, {
               ...primitive.properties,
-              reconstructed: true,
-              originalCurveId: ring.curveId
+              reconstructed: true
             })];
           }
           reconstructedContours.push(this.fullCircleContour(contour, groups[0], ring));
@@ -109,7 +108,7 @@
             `endGap=${(ring.endGap ?? 0).toFixed(5)} chord=${(ring.chord ?? 0).toFixed(5)}`);
         }
 
-        reconstructedContours.push(this.reconstructSingleContour(contour, groups));
+        reconstructedContours.push(this.reconstructSingleContour(contour, groups, isClosed));
       }
 
       if (reconstructedContours.length === 0) return [primitive];
@@ -121,66 +120,84 @@
     }
 
     /**
-     * groups: groupPointsWithGaps output for this contour; the caller has
-     * already skipped contours under 3 points.
+     * Rebuilds one contour from its groups (groupPointsWithGaps output;
+     * the caller has already skipped contours under 3 points), each curve
+     * run as one chord arc. A boolean that cuts a curve leaves an untagged
+     * vertex on the chord it cut, within the tessellation tolerance of the
+     * curve and at most one chord from the run's end: the arc runs on to
+     * it, so it ends at the corner rather than one chord short of it.
+     * @param {Object} contour
+     * @param {Array<Object>} groups
+     * @param {boolean} isClosed - a ring: the last group meets the first
+     * @returns {Object} chord-encoded contour
      */
-    reconstructSingleContour(contour, groups) {
+    reconstructSingleContour(contour, groups, isClosed) {
       const originalPointCount = contour.points.length;
       const newPoints = [];
       const detectedArcSegments = [];
-      for (const group of groups) {
-        if (group.type === 'curve' && group.points.length >= this.minArcPoints) {
-          const curveData = this.registry.getCurve(group.curveId);
-          if (curveData) {
-            const arcFromPoints = this.calculateArcFromPoints(group.points, curveData);
-            // Named for the debug messages only; the arc segment below sets its own curveId.
-            if (arcFromPoints) arcFromPoints.curveId = group.curveId;
-            if (arcFromPoints && this.isArcWorthReconstruction(arcFromPoints, group.points)) {
-              // Extract exact endpoints from the group body
-              const startPoint = group.points[0];
-              const endPoint = group.points[group.points.length - 1];
-              newPoints.push(startPoint);
-              const arcStartIdx = newPoints.length - 1;
-              this.stats.partialArcs++;
-              newPoints.push(endPoint);
-              const arcEndIdx = newPoints.length - 1;
-              detectedArcSegments.push({
-                startIndex: arcStartIdx,
-                endIndex: arcEndIdx,
-                center: arcFromPoints.center,
-                radius: arcFromPoints.radius,
-                startAngle: arcFromPoints.startAngle,
-                endAngle: arcFromPoints.endAngle,
-                sweepAngle: arcFromPoints.sweepAngle,
-                clockwise: arcFromPoints.clockwise,
-                curveId: group.curveId
-              });
-            } else {
-              for (const p of group.points) {
-                newPoints.push({ x: p.x, y: p.y });
-              }
-            }
-          } else {
-            for (const p of group.points) {
-              newPoints.push({ x: p.x, y: p.y });
-            }
-          }
-        } else {
-          // For straight groups, dedup the first point against the last in newPoints
-          const groupPts = group.points;
-          let startIdx = 0;
-          if (newPoints.length > 0 && groupPts.length > 0) {
-            const last = newPoints[newPoints.length - 1];
-            const first = groupPts[0];
-            const dx = last.x - first.x;
-            const dy = last.y - first.y;
-            if ((dx * dx + dy * dy) <= DUPLICATE_SQ ) startIdx = 1; // skip duplicate point
-          }
-          for (let i = startIdx; i < groupPts.length; i++) {
-            newPoints.push(groupPts[i]);
-          }
+      const n = groups.length;
+      const wrap = isClosed && n > 1;
+      const cornerFor = (pt, runEnd, curveData) => {
+        if (!pt || pt.curveId > 0) return null;
+        const chord = 2 * Math.PI * curveData.radius / ROOT.GeometryTessellation.getOptimalSegments(curveData.radius);
+        if (Math.hypot(pt.x - runEnd.x, pt.y - runEnd.y) > chord) return null;
+        return this.pointBelongsToCurve(pt, curveData, PRECISION) ? pt : null;
+      };
+      // An arc that leads off the ring's first point closes the ring from its
+      // last point (startIndex last, endIndex 0), known once every group is in.
+      let closingArc = null;
+      for (let g = 0; g < n; g++) {
+        const group = groups[g];
+        const curveData = group.type === 'curve' ? this.registry.getCurve(group.curveId) : null;
+        if (!curveData) {
+          // Straight run: its first point may repeat the last one pushed.
+          const last = newPoints[newPoints.length - 1];
+          const first = group.points[0];
+          let i = 0;
+          if (last && first && (last.x - first.x) ** 2 + (last.y - first.y) ** 2 <= DUPLICATE_SQ) i = 1;
+          for (; i < group.points.length; i++) newPoints.push(group.points[i]);
+          continue;
         }
+        const prev = g > 0 ? groups[g - 1] : wrap ? groups[n - 1] : null;
+        const next = g < n - 1 ? groups[g + 1] : wrap ? groups[0] : null;
+        const lead = prev ? cornerFor(prev.points[prev.points.length - 1], group.points[0], curveData) : null;
+        const tail = next ? cornerFor(next.points[0], group.points[group.points.length - 1], curveData) : null;
+        const pts = [...(lead ? [lead] : []), ...group.points, ...(tail ? [tail] : [])];
+        const arc = pts.length >= this.minArcPoints ? this.calculateArcFromPoints(pts, curveData) : null;
+        // Named for the debug messages only; the arc segment below sets its own curveId.
+        if (arc) arc.curveId = group.curveId;
+        if (!arc || !this.isArcWorthReconstruction(arc, pts)) {
+          for (const p of group.points) newPoints.push({ x: p.x, y: p.y });
+          continue;
+        }
+        this.stats.partialArcs++;
+        const segment = {
+          center: arc.center,
+          radius: arc.radius,
+          startAngle: arc.startAngle,
+          endAngle: arc.endAngle,
+          sweepAngle: arc.sweepAngle,
+          clockwise: arc.clockwise,
+          curveId: group.curveId
+        };
+        if (lead && g === 0) {
+          // The lead is the ring's last point, pushed by the final group.
+          newPoints.push(pts[pts.length - 1]);
+          closingArc = segment;
+          continue;
+        }
+        // A lead is the previous run's last point, already pushed.
+        if (!lead) newPoints.push(pts[0]);
+        const startIndex = newPoints.length - 1;
+        if (tail && g === n - 1) {
+          // The tail is the ring's first point: this arc closes the ring.
+          detectedArcSegments.push({ ...segment, startIndex, endIndex: 0 });
+          continue;
+        }
+        newPoints.push(pts[pts.length - 1]);
+        detectedArcSegments.push({ ...segment, startIndex, endIndex: newPoints.length - 1 });
       }
+      if (closingArc) detectedArcSegments.push({ ...closingArc, startIndex: newPoints.length - 1, endIndex: 0 });
       // Deduplicate adjacent points and remap arc indices
       const dedupedPoints = [newPoints[0]];
       const indexRemap = [0];
@@ -196,7 +213,7 @@
         const curr = newPoints[j];
         const dx = prev.x - curr.x;
         const dy = prev.y - curr.y;
-        if ((dx * dx + dy * dy) > DUPLICATE_SQ  || protectedIndices.has(j)) {
+        if (dx * dx + dy * dy > DUPLICATE_SQ || protectedIndices.has(j)) {
           indexRemap.push(dedupedPoints.length);
           dedupedPoints.push(curr);
         } else {
@@ -204,11 +221,7 @@
         }
       }
       // indexRemap holds a valid index for every newPoints entry.
-      const remappedArcs = detectedArcSegments.map(arc => ({
-        ...arc,
-        startIndex: indexRemap[arc.startIndex],
-        endIndex: indexRemap[arc.endIndex]
-      }));
+      const remappedArcs = detectedArcSegments.map(arc => ({ ...arc, startIndex: indexRemap[arc.startIndex], endIndex: indexRemap[arc.endIndex] }));
       if (debugState.enabled && remappedArcs.length > 0) {
         if (dedupedPoints.length >= originalPointCount) {
           console.warn(`[ArcReconstructor] Point count not reduced: ${originalPointCount} -> ${dedupedPoints.length}. Acceptable if arcs had few segments.`);
@@ -217,8 +230,6 @@
         }
       }
       if (remappedArcs.length > 0) this.stats.reconstructed += remappedArcs.length;
-      // Return reconstructed contour
-      // TODO(arc-encoding) - chord-only output: two points per arc.
       return {
         points: dedupedPoints,
         isHole: contour.isHole || false,
@@ -500,34 +511,25 @@
      * segment points and they mathematically are within the tolerance assigned.
      */
     pointBelongsToCurve(point, curveData, tolerance) {
-      if (!curveData || !curveData.center || !curveData.radius) return false; // REVIEW - Useless safety check?
-
       // Radius Check
       const dist = Math.hypot(point.x - curveData.center.x, point.y - curveData.center.y);
       if (Math.abs(dist - curveData.radius) > tolerance) return false;
-
       if (curveData.type === 'circle') return true;
-
       // Sweep Check
       if (curveData.startAngle !== undefined && curveData.endAngle !== undefined) {
         const pointAngle = Math.atan2(point.y - curveData.center.y, point.x - curveData.center.x);
-
         // Utility to strictly normalize any angular difference to a positive 0-2PI range.
         const normalizeDiff = (angle) => ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-
         // Calculate the positive angular distances from the start angle
         let totalSweep = normalizeDiff(curveData.endAngle - curveData.startAngle);
         let pointSweep = normalizeDiff(pointAngle - curveData.startAngle);
-
         // If the arc is Clockwise, the logical sweep goes in the negative direction.
         // Subtract 2PI to get the correct negative sweep value.
         if (curveData.clockwise) {
           if (totalSweep > 0) totalSweep -= 2 * Math.PI;
           if (pointSweep > 0) pointSweep -= 2 * Math.PI;
         }
-
         const angularTolerance = tolerance / curveData.radius; // Convert linear tolerance to radians
-
         // Compare the signed point sweep against the signed total sweep
         if (curveData.clockwise) {
           // CW: sweeps are negative. pointSweep must be >= totalSweep (more negative) and <= 0
@@ -537,7 +539,6 @@
           return pointSweep >= -angularTolerance && pointSweep <= (totalSweep + angularTolerance);
         }
       }
-
       return true;
     }
 
@@ -585,9 +586,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[ArcReconstructor] ${message}`, data)
-           : console.log(`[ArcReconstructor] ${message}`);
+      DebugLog.log('ArcReconstructor', message, data);
     }
   }
 

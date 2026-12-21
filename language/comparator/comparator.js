@@ -1,6 +1,6 @@
 /*!
  * @file        language/comparator/comparator.js
- * @description Comparison and editing engine for EasyCAM5000 i18n language packs
+ * @description Page controller: pack and version controls, filters, row actions, LLM tools and export
  * @author      Eltryus - Ricardo Marques
  * @copyright   2025-2026 Eltryus - Ricardo Marques
  * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
@@ -12,683 +12,806 @@
 (function() {
   'use strict';
 
-  // The apps' own pack rules (language/pack-rules.js): a pack with no
-  // warnings here is one the apps accept.
-  const Rules = window.PackRules;
+  const Rules = globalThis.PackRules;
+  const Core = globalThis.ComparatorCore;
+  const Sources = globalThis.ComparatorSources;
+  const Target = globalThis.ComparatorTarget;
+  const Grid = globalThis.ComparatorGrid;
+  const Tools = globalThis.ComparatorTools;
+
   const PROBLEM_TEXT = {
     notText: () => 'Not text: a string, or a plural object.',
     plural: () => 'Not a plural object: zero, one, two, few, many or other, each a string, other required.',
-    pluralNoCount: () => 'A plural object needs {count} in the source text.',
+    pluralNoCount: () => 'A plural object needs {count} in the English text.',
     empty: () => 'Empty: no translation. Export leaves the key out, and the app shows English.',
     tokens: problem => `Keep exactly these tokens: ${problem.expected.join(' ')}`,
-    slots: problem => `Keep these tags: ${problem.expected.map(slot => slot.endsWith('/') ? `<${slot}>` : `<${slot}>…</${slot}>`).join(' ')}`
+    slots: problem => `Keep these tags: ${problem.expected.map(slot => (slot.endsWith('/') ? `<${slot}>` : `<${slot}>…</${slot}>`)).join(' ')}`
   };
 
-  const storage = (() => {
-    const mem = new Map();
+  // Filter values that earlier versions of the page wrote into shared links
+  const FILTER_ALIASES = { warnings: 'invalid', 'missing-left': 'orphans', 'en-changed': 'stale' };
+
+  function ensureOption(select, value, label = value) {
+    if (![...select.options].some(o => o.value === value)) select.add(new Option(label, value));
+  }
+
+  function textDirection(locale) {
+    try {
+      const info = new Intl.Locale(locale);
+      const text = typeof info.getTextInfo === 'function' ? info.getTextInfo() : info.textInfo;
+      if (text && text.direction) return text.direction;
+    } catch {
+      // Not a tag Intl reads: the language list below decides
+    }
+    return /^(?:ar|he|fa|ur|yi|ps|sd|ug|dv|ckb)(?:-|$)/i.test(locale) ? 'rtl' : 'ltr';
+  }
+
+  function emptySide() {
     return {
-      get(key) {
-        try {
-          return window.localStorage.getItem(key);
-        } catch {
-          return mem.get(key) ?? null;
-        }
-      },
-      set(key, val) {
-        try {
-          window.localStorage.setItem(key, val);
-        } catch {
-          mem.set(key, String(val));
-        }
-      },
-      remove(key) {
-        try {
-          window.localStorage.removeItem(key);
-        } catch {
-          mem.delete(key);
-        }
-      }
+      pack: '',
+      version: 'current',
+      data: {},
+      locale: 'en',
+      dir: 'ltr',
+      flat: {},
+      segments: new Map(),
+      tracking: Core.readTracking(null),
+      isEnglish: true
     };
-  })();
+  }
 
   class I18nComparator {
     constructor() {
-      this.leftData = {};
-      this.rightData = {};
-      this.flatLeft = {};
-      this.flatRight = {};
-      this.originalRight = {};
-      this.modifiedKeys = new Set();
-      this.allKeys = [];
+      this.sources = new Sources();
+      this.target = new Target();
+      this.enData = {};
+      this.schema = { flat: {}, segments: new Map() };
+      this.left = emptySide();
+      this.leftPack = 'en.json';
+      this.leftVersion = 'current';
+      this.rightPack = '';
+      this.rightVersion = 'current';
+      this.keys = [];
       this.selectedKey = null;
-      this.leftDir = 'ltr';
-      this.rightDir = 'ltr';
-      this.rightLocale = 'en';
+      this.renameMap = new Map();
+      this.renameMissingKeys = [];
+      this.summary = null;
+      this.lastModalTrigger = null;
       this.dom = {};
       this.cacheDom();
+      this.tools = new Tools(this);
+      this.grid = new Grid({
+        tbody: this.dom.gridBody,
+        onSelectRow: key => this.selectRow(key),
+        onEditValue: (key, val) => this.rowAction(key, () => this.target.setValue(key, val)),
+        onSetFlag: (key, flag) => this.rowAction(key, () => this.target.setFlag(key, flag)),
+        onRevertKey: key => this.rowAction(key, () => this.target.revert(key), true),
+        onCopyLeft: key => this.copyLeft(key),
+        onDeleteKey: key => this.rowAction(key, () => this.target.removeKeys([key]), true),
+        onHealKey: key => this.rowAction(key, () => this.target.heal(key)),
+        onKeepConflict: key => this.rowAction(key, () => this.target.keepConflict(key)),
+        onMoveOrphan: (from, to) => this.moveOrphan(from, to),
+        onValidate: (en, val) => this.validate(en, val),
+        newValueFor: key => this.newValueFor(key)
+      });
       this.bindEvents();
       this.init();
     }
 
     cacheDom() {
-      this.dom.selLeft = document.getElementById('sel-left');
-      this.dom.selRight = document.getElementById('sel-right');
-      this.dom.fileLeft = document.getElementById('file-left');
-      this.dom.fileRight = document.getElementById('file-right');
-      this.dom.zoneLeft = document.getElementById('zone-left');
-      this.dom.zoneRight = document.getElementById('zone-right');
-      this.dom.thLeft = document.getElementById('th-left');
-      this.dom.thRight = document.getElementById('th-right');
-      this.dom.filterMode = document.getElementById('filter-mode');
-      this.dom.searchInput = document.getElementById('search-input');
-      this.dom.gridBody = document.getElementById('grid-body');
-      this.dom.stats = document.getElementById('stats');
-      this.dom.errorBar = document.getElementById('error-bar');
-      this.dom.btnFontDec = document.getElementById('btn-font-dec');
-      this.dom.btnFontInc = document.getElementById('btn-font-inc');
-      this.dom.btnFontRst = document.getElementById('btn-font-rst');
-      this.dom.btnExportFull = document.getElementById('btn-export-full');
-      this.dom.btnExportDiff = document.getElementById('btn-export-diff');
-      this.dom.btnHelp = document.getElementById('btn-help');
-      this.dom.modalWelcome = document.getElementById('modal-welcome');
-      this.dom.modalWelcomeClose = document.getElementById('modal-welcome-close');
+      const ids = {
+        filterMode: 'filter-mode',
+        filterSets: 'filter-sets',
+        searchInput: 'search-input',
+        btnUndoSet: 'btn-undo-set',
+        btnPruneOrphans: 'btn-prune-orphans',
+        btnExportDiff: 'btn-export-diff',
+        btnExportFull: 'btn-export-full',
+        btnTools: 'btn-tools',
+        btnHelp: 'btn-help',
+        messageBar: 'error-bar',
+        colKeyStatus: 'col-key-status',
+        zoneLeft: 'zone-left',
+        selLeft: 'sel-left',
+        selLeftVer: 'sel-left-ver',
+        btnComparePrev: 'btn-compare-prev',
+        fileLeft: 'file-left',
+        zoneRight: 'zone-right',
+        selRight: 'sel-right',
+        selRightVer: 'sel-right-ver',
+        rightModeBadge: 'right-mode-badge',
+        fileRight: 'file-right',
+        btnNewPack: 'btn-new-pack',
+        gridBody: 'grid-body',
+        stats: 'stats',
+        modalTools: 'modal-tools',
+        modalToolsClose: 'modal-tools-close',
+        chkLlmMissing: 'chk-llm-missing',
+        chkLlmInvalid: 'chk-llm-invalid',
+        chkLlmStale: 'chk-llm-stale',
+        chkLlmUnreviewed: 'chk-llm-unreviewed',
+        chkLlmOrphans: 'chk-llm-orphans',
+        btnLlmPrepare: 'btn-llm-prepare',
+        llmBatch: 'llm-batch',
+        txtLlmPatch: 'txt-llm-patch',
+        btnLlmLoad: 'btn-llm-load',
+        fileLlmPatch: 'file-llm-patch',
+        btnLlmPreview: 'btn-llm-preview',
+        chkPatchMergeFlags: 'chk-patch-merge-flags',
+        chkPatchSkipEnglish: 'chk-patch-skip-english',
+        patchPreview: 'patch-preview',
+        btnLlmConfirm: 'btn-llm-confirm',
+        btnLlmRetry: 'btn-llm-retry',
+        btnStampSource: 'btn-stamp-source',
+        btnDiscardDraft: 'btn-discard-draft',
+        modalWelcome: 'modal-welcome',
+        modalWelcomeClose: 'modal-welcome-close'
+      };
+      for (const [name, id] of Object.entries(ids)) {
+        this.dom[name] = document.getElementById(id);
+        if (!this.dom[name]) throw new Error(`comparator: #${id} missing from index.html`);
+      }
     }
 
     bindEvents() {
-      this.dom.selLeft.addEventListener('change', () => this.loadSelected('left'));
-      this.dom.selRight.addEventListener('change', () => this.loadSelected('right'));
-
-      this.attachFileInput(this.dom.fileLeft, 'left');
-      this.attachFileInput(this.dom.fileRight, 'right');
-
-      this.setupDropZone(this.dom.zoneLeft, 'left');
-      this.setupDropZone(this.dom.thLeft, 'left');
-      this.setupDropZone(this.dom.zoneRight, 'right');
-      this.setupDropZone(this.dom.thRight, 'right');
-
-      this.dom.filterMode.addEventListener('change', () => this.render());
-      this.dom.searchInput.addEventListener('input', () => this.render());
-
-      this.dom.btnFontDec.addEventListener('click', () => this.adjustFontSize(-1));
-      this.dom.btnFontInc.addEventListener('click', () => this.adjustFontSize(1));
-      this.dom.btnFontRst.addEventListener('click', () => this.setFontSize(13));
-
-      if (this.dom.btnExportFull)  this.dom.btnExportFull.addEventListener('click', () => this.exportJson(false));
-      if (this.dom.btnExportDiff)  this.dom.btnExportDiff.addEventListener('click', () => this.exportJson(true));
-
-      if (this.dom.btnHelp && this.dom.modalWelcome) {
-        this.dom.btnHelp.addEventListener('click', () => this.showModal(true));
-        this.dom.modalWelcomeClose.addEventListener('click', () => this.showModal(false));
-        this.dom.modalWelcome.addEventListener('click', (e) => {
-          if (e.target === this.dom.modalWelcome) this.showModal(false);
+      const d = this.dom;
+      d.selLeft.addEventListener('change', () => this.onPackChange('left'));
+      d.selRight.addEventListener('change', () => this.onPackChange('right'));
+      d.selLeftVer.addEventListener('change', () => this.onVersionChange('left'));
+      d.selRightVer.addEventListener('change', () => this.onVersionChange('right'));
+      d.btnComparePrev.addEventListener('click', () => this.comparePrevious());
+      d.btnNewPack.addEventListener('click', () => this.createLanguage());
+      for (const [input, zone, side] of [[d.fileLeft, d.zoneLeft, 'left'], [d.fileRight, d.zoneRight, 'right']]) {
+        input.addEventListener('change', (e) => {
+          const file = e.target.files[0];
+          e.target.value = '';
+          if (file) this.loadLocalFile(file, side);
+        });
+        zone.addEventListener('dragenter', (e) => {
+          e.preventDefault();
+          zone.classList.add('drop-active');
+        });
+        zone.addEventListener('dragover', (e) => e.preventDefault());
+        zone.addEventListener('dragleave', (e) => {
+          if (!zone.contains(e.relatedTarget)) zone.classList.remove('drop-active');
+        });
+        zone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          zone.classList.remove('drop-active');
+          const file = e.dataTransfer && e.dataTransfer.files[0];
+          if (file) this.loadLocalFile(file, side);
         });
       }
 
-      window.addEventListener('keydown', (e) => this.handleKeyboardNav(e));
-      window.addEventListener('mousemove', () => {
-        if (document.body.classList.contains('is-keyboard-nav')) document.body.classList.remove('is-keyboard-nav');
-      }, { passive: true });
+      d.filterMode.addEventListener('change', () => {
+        this.syncUrl();
+        this.render();
+      });
+      let searchTimer = null;
+      d.searchInput.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => this.render(), 150);
+      });
+      d.btnUndoSet.addEventListener('click', () => this.undoChangeSet());
+      d.btnPruneOrphans.addEventListener('click', () => this.pruneOrphans());
+      d.btnExportFull.addEventListener('click', () => this.exportPack(false));
+      d.btnExportDiff.addEventListener('click', () => this.exportPack(true));
+
+      d.btnTools.addEventListener('click', () => this.showModal(d.modalTools, true));
+      d.modalToolsClose.addEventListener('click', () => this.showModal(d.modalTools, false));
+      d.btnHelp.addEventListener('click', () => this.showModal(d.modalWelcome, true));
+      d.modalWelcomeClose.addEventListener('click', () => this.showModal(d.modalWelcome, false));
+      for (const modal of [d.modalTools, d.modalWelcome]) {
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) this.showModal(modal, false);
+        });
+      }
+
+      d.btnStampSource.addEventListener('click', () => this.stampFromSource());
+      d.btnDiscardDraft.addEventListener('click', () => this.discardDraft());
+
+      window.addEventListener('keydown', (e) => this.handleKeyboard(e));
+      window.addEventListener('mousemove', () => document.body.classList.remove('is-keyboard-nav'), { passive: true });
+      // A draft the browser refused to store lives only in this page
+      window.addEventListener('beforeunload', (e) => {
+        if (!this.target.saveFailed || !this.target.modified.size) return;
+        e.preventDefault();
+        e.returnValue = '';
+      });
     }
 
     async init() {
-      this.initFontSize();
-      this.checkWelcomeNotice();
+      if (!Core.storage.get('i18n_comparator_welcome_seen')) this.showModal(this.dom.modalWelcome, true);
+      const shipped = this.sources.shippedPacks();
+      if (shipped) {
+        for (const pack of shipped) {
+          ensureOption(this.dom.selLeft, pack.file);
+          ensureOption(this.dom.selRight, pack.file);
+        }
+      }
+      for (const key of this.sources.restoreLocalPacks()) ensureOption(this.dom.selRight, key, `${key.slice(6)} (local)`);
 
       const params = new URLSearchParams(window.location.search);
-      const left = params.get('left');
-      const right = params.get('right');
-      const key = params.get('key');
-      const filter = params.get('filter');
+      this.leftPack = this.packParam(params.get('left'), this.dom.selLeft, 'en.json');
+      this.leftVersion = params.get('leftVer') || 'current';
+      this.rightPack = this.packParam(params.get('right'), this.dom.selRight, this.defaultTargetPack(shipped));
+      this.rightVersion = params.get('rightVer') || 'current';
+      const filterParam = params.get('filter');
+      const filter = FILTER_ALIASES[filterParam] || filterParam;
+      this.selectedKey = params.get('key') || null;
+      this.dom.selLeft.value = this.leftPack;
+      this.dom.selRight.value = this.rightPack;
+      this.populateVersions();
 
-      if (left) this.ensureOption(this.dom.selLeft, left);
-      if (right) this.ensureOption(this.dom.selRight, right);
-      if (filter) this.dom.filterMode.value = filter;
-      if (key) this.selectedKey = key;
-
-      await Promise.all([
-        this.loadSelected('left', false),
-        this.loadSelected('right', false)
-      ]);
-
-      this.rebuildComparison();
+      await this.loadSchema();
+      await Promise.all([this.loadSide('left'), this.loadSide('right')]);
+      this.refreshChangeFilter();
+      if (filter && [...this.dom.filterMode.options].some(o => o.value === filter)) this.dom.filterMode.value = filter;
+      this.rebuild(Boolean(this.selectedKey));
+      this.hydrateCommits();
     }
 
-    checkWelcomeNotice() {
-      if (!storage.get('i18n_comparator_welcome_seen') && this.dom.modalWelcome) {
-        this.showModal(true);
+    packParam(raw, select, fallback) {
+      if (!raw || !/^[\w-]+\.json$/i.test(raw)) return fallback;
+      ensureOption(select, raw);
+      return raw;
+    }
+
+    defaultTargetPack(shipped) {
+      const listed = shipped && shipped.find(p => p.locale !== 'en' && p.listed);
+      if (listed) return listed.file;
+      const first = [...this.dom.selRight.options].find(o => o.value !== 'en.json' && !o.value.startsWith('local:'));
+      return first ? first.value : 'en.json';
+    }
+
+    /** Current en.json: the schema every pack is checked, ordered and stamped against. */
+    async loadSchema() {
+      try {
+        this.enData = await this.sources.fetchPack('en.json', 'current');
+      } catch (err) {
+        this.enData = {};
+        this.showMessage(`${err.message} Without en.json nothing can be checked: serve the repository to load it.`, 'error');
       }
+      const segments = new Map();
+      this.schema = { flat: Core.flatten(this.enData, segments), segments };
+      this.target.setSchema(this.schema.flat, segments);
     }
 
-    showModal(visible) {
-      if (!this.dom.modalWelcome) return;
-      this.dom.modalWelcome.style.display = visible ? 'flex' : 'none';
-      if (!visible) storage.set('i18n_comparator_welcome_seen', '1');
+    trackingOf(data, locale, isLocal, version) {
+      if (Core.isObject(data._tracking)) return Core.readTracking(data._tracking);
+      if (!isLocal && version === 'current' && locale !== 'en') return Core.readTracking(this.sources.embeddedTracking(locale));
+      return Core.readTracking(null);
     }
 
-    showError(msg) {
-      if (!msg) {
-        this.dom.errorBar.style.display = 'none';
-        this.dom.errorBar.textContent = '';
+    async loadSide(side) {
+      const pack = side === 'left' ? this.leftPack : this.rightPack;
+      const version = side === 'left' ? this.leftVersion : this.rightVersion;
+      let data = {};
+      if (pack === 'en.json' && version === 'current') {
+        data = this.enData;
+      } else {
+        try {
+          data = await this.sources.fetchPack(pack, version);
+        } catch (err) {
+          this.showMessage(err.message, 'error');
+        }
+      }
+      if (!Core.isObject(data)) data = {};
+      const isLocal = pack.startsWith('local:');
+      const locale = Core.isObject(data.meta) && typeof data.meta.locale === 'string' ? data.meta.locale : Sources.fileLocale(pack);
+      const tracking = this.trackingOf(data, locale, isLocal, version);
+
+      if (side === 'left') {
+        const segments = new Map();
+        this.left = {
+          pack,
+          version,
+          data,
+          locale,
+          dir: Core.isObject(data.meta) && data.meta.dir === 'rtl' ? 'rtl' : 'ltr',
+          flat: Core.flatten(data, segments),
+          segments,
+          tracking,
+          isEnglish: locale === 'en'
+        };
         return;
       }
-      this.dom.errorBar.style.display = 'block';
-      this.dom.errorBar.textContent = msg;
+
+      const draft = this.target.load({
+        data,
+        locale,
+        tracking,
+        editable: isLocal || version === 'current',
+        draftKey: `i18n_draft_${isLocal ? pack : locale}`
+      });
+      this.tools.reset();
+      const notes = [];
+      if (draft.dropped) notes.push(`${draft.dropped} draft entr${draft.dropped === 1 ? 'y is' : 'ies are'} in the pack already and left the draft`);
+      if (draft.conflicts) notes.push(`${draft.conflicts} draft entr${draft.conflicts === 1 ? 'y' : 'ies'} changed in the pack since the draft was made: see the Draft Conflicts filter`);
+      if (notes.length) this.showMessage(`${pack.replace(/^local:/, '')}: ${notes.join('; ')}.`, draft.conflicts ? 'error' : 'info');
     }
 
-    isPluralNode(val) {
-      return Rules.isPlural(val);
-    }
-
-    flatten(obj, prefix = '') {
-      const res = {};
-      for (const [k, v] of Object.entries(obj)) {
-        // Notes (_) and the pack's identity (meta) are not text to translate.
-        if (k.startsWith('_') || (!prefix && k === 'meta')) continue;
-        const path = prefix ? `${prefix}.${k}` : k;
-        if (this.isPluralNode(v)) {
-          res[path] = { ...v };
-        } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-          Object.assign(res, this.flatten(v, path));
-        } else {
-          res[path] = v === null ? '' : String(v);
+    rebuild(scrollSelected = false) {
+      const seen = new Set();
+      this.keys = [];
+      for (const flat of [this.schema.flat, this.left.flat, this.target.flat, this.target.original]) {
+        for (const key of Object.keys(flat)) {
+          if (seen.has(key)) continue;
+          seen.add(key);
+          this.keys.push(key);
         }
       }
-      return res;
+      this.recomputeRenames();
+      this.refreshChangeFilter();
+      this.syncUrl();
+      this.render(scrollSelected);
     }
 
-    unflatten(flatObj) {
-      const root = {};
-      for (const [path, val] of Object.entries(flatObj)) {
-        const parts = path.split('.');
-        let curr = root;
-        for (let i = 0; i < parts.length - 1; i++) {
-          const p = parts[i];
-          if (!curr[p] || typeof curr[p] !== 'object') curr[p] = {};
-          curr = curr[p];
-        }
-        curr[parts[parts.length - 1]] = this.isPluralNode(val) ? { ...val } : val;
+    recomputeRenames() {
+      if (!this.target.tracked || !Object.keys(this.schema.flat).length) {
+        this.renameMap = new Map();
+        this.renameMissingKeys = [];
+        return;
       }
-      return root;
+      const res = Core.findRenameCandidates({
+        oldEnFlat: this.left.isEnglish ? this.left.flat : null,
+        currentEnFlat: this.schema.flat,
+        targetFlat: this.target.flat,
+        flags: this.target.flags
+      });
+      this.renameMap = res.candidatesByKey;
+      this.renameMissingKeys = res.missingKeys;
     }
 
-    /** The apps' checks of one string, in words; the target's locale picks its plural forms. */
-    validateKey(leftVal, rightVal, locale) {
-      if (leftVal === undefined || rightVal === undefined || !Rules.isText(leftVal)) return [];
-      const warnings = Rules.compareText(leftVal, rightVal).map(problem => (PROBLEM_TEXT[problem.code] || (() => problem.code))(problem));
-      if (Rules.isPlural(rightVal)) {
-        const missing = Rules.requiredForms(locale).filter(form => !Object.hasOwn(rightVal, form));
+    gridState() {
+      const filter = this.dom.filterMode.value;
+      let changeKeys = null;
+      let changeSet = null;
+      if (filter === 'session') {
+        changeKeys = this.target.sessionKeys();
+      } else if (filter.startsWith('set:')) {
+        changeSet = this.target.sets.find(s => s.id === filter.slice(4)) || null;
+        changeKeys = new Set(changeSet ? Object.keys(changeSet.after) : []);
+      }
+      return {
+        keys: this.keys,
+        schema: this.schema,
+        schemaLoaded: Object.keys(this.schema.flat).length > 0,
+        target: this.target,
+        left: this.left,
+        sameLocale: this.left.locale === this.target.locale,
+        filter,
+        search: this.dom.searchInput.value.trim().toLowerCase(),
+        renameMap: this.renameMap,
+        renameMissingKeys: this.renameMissingKeys,
+        changeKeys,
+        changeSet,
+        selectedKey: this.selectedKey
+      };
+    }
+
+    render(scrollSelected = false) {
+      const { renderedCount, summary } = this.grid.render(this.gridState(), scrollSelected);
+      this.summary = summary;
+      this.updateUi(renderedCount);
+    }
+
+    updateStats() {
+      this.summary = this.grid.summarize(this.gridState());
+      this.updateUi(this.dom.gridBody.children.length);
+    }
+
+    updateUi(renderedCount) {
+      const d = this.dom;
+      const t = this.target;
+      const s = this.summary;
+      d.btnExportDiff.disabled = !t.editable;
+      d.btnExportFull.disabled = !t.editable;
+      d.rightModeBadge.textContent = t.editable ? 'Editable' : 'Read-only';
+      d.rightModeBadge.className = `badge badge-mode ${t.editable ? 'badge-human' : 'badge-stale'}`;
+      const prev = this.previousTargetCommit();
+      d.btnComparePrev.disabled = !prev;
+      d.btnComparePrev.title = prev ? `Compare ${this.rightPack} against ${prev.slice(0, 7)}` : 'No earlier commit in history';
+      d.btnPruneOrphans.hidden = !t.editable || !s.orphans;
+      d.btnPruneOrphans.textContent = `Prune Orphans (${s.orphans})`;
+      d.btnUndoSet.hidden = !t.editable || !d.filterMode.value.startsWith('set:');
+      d.btnDiscardDraft.disabled = !t.editable || (!t.modified.size && !this.rightPack.startsWith('local:'));
+      d.btnStampSource.disabled = !t.editable || !t.tracked || !this.left.isEnglish;
+      d.btnStampSource.title = this.left.isEnglish
+        ? `Record ${this.sourceLabel()} as the English that unstamped keys were translated against`
+        : 'Set Source to en.json (current, or the commit the pack was translated against)';
+      d.colKeyStatus.textContent = this.keyColumnNote();
+
+      const parts = [`Showing ${renderedCount} / ${this.keys.length}`, `To do: ${s.todo}`, `Missing: ${s.missing}`, `Warnings: ${s.invalid}`];
+      if (t.tracked) parts.push(`EN changed: ${s.stale}`, `Human: ${s.human}`, `LLM: ${s.llm}`, `Untracked: ${s.untracked}`);
+      if (s.orphans) parts.push(`Orphans: ${s.orphans}`);
+      if (s.conflicts) parts.push(`Conflicts: ${s.conflicts}`);
+      parts.push(`Modified: ${t.modified.size}`);
+      d.stats.textContent = parts.join(' | ');
+    }
+
+    sourceLabel() {
+      const name = this.left.pack.replace(/^local:/, '');
+      return this.left.version === 'current' ? name : `${name} @ ${this.left.version.slice(0, 7)}`;
+    }
+
+    keyColumnNote() {
+      const t = this.target;
+      if (this.left.locale === t.locale) {
+        const short = v => (v === 'current' ? 'current' : v.slice(0, 7));
+        return `Diff: ${short(this.leftVersion)} vs ${short(this.rightVersion)}`;
+      }
+      if (!t.tracked) return 'English reference';
+      const split = Core.countSplitKeys(this.schema.segments, t.segments);
+      if (split) return `${split} split dotted key(s)`;
+      if (!t.flags.size && !t.src.size) return 'Untracked pack';
+      if (!t.src.size) return 'No EN stamps yet: Tools → Stamp EN from Source';
+      if (this.left.isEnglish && this.left.version !== 'current') return `Source: ${this.sourceLabel()}`;
+      return '';
+    }
+
+    refreshChangeFilter() {
+      const group = this.dom.filterSets;
+      const current = this.dom.filterMode.value;
+      group.textContent = '';
+      const sets = this.target.sets;
+      if (sets.some(s => s.session === Target.SESSION)) group.appendChild(new Option('This session', 'session'));
+      for (const set of [...sets].reverse()) {
+        group.appendChild(new Option(`${set.label} (${Object.keys(set.after).length})`, `set:${set.id}`));
+      }
+      group.hidden = !group.children.length;
+      this.dom.filterMode.value = [...this.dom.filterMode.options].some(o => o.value === current) ? current : 'all';
+    }
+
+    populateVersions() {
+      this.fillVersionSelect(this.dom.selLeftVer, this.leftPack, this.leftVersion, 'Current');
+      this.fillVersionSelect(this.dom.selRightVer, this.rightPack, this.rightVersion, 'Current (Editable)');
+    }
+
+    fillVersionSelect(select, pack, active, currentLabel) {
+      select.textContent = '';
+      if (pack.startsWith('local:')) {
+        select.add(new Option('Local file', 'current'));
+        select.value = 'current';
+        return;
+      }
+      select.add(new Option(currentLabel, 'current'));
+      for (const c of this.sources.commits(Sources.fileLocale(pack))) {
+        const option = new Option(c.date ? `@ ${c.sha.slice(0, 7)} (${c.date})` : `@ ${c.sha.slice(0, 7)}`, c.sha);
+        if (c.subject) option.title = c.subject;
+        select.add(option);
+      }
+      if (active !== 'current') ensureOption(select, active, `@ ${active.slice(0, 10)}`);
+      select.add(new Option('Custom Git ref…', 'prompt'));
+      select.value = active;
+    }
+
+    /** Fills commit lists from the GitHub API where the build embedded none (a local server). */
+    hydrateCommits() {
+      const tasks = ['en.json', this.leftPack, this.rightPack]
+        .filter(p => !p.startsWith('local:'))
+        .map(p => this.sources.ensureCommits(Sources.fileLocale(p)));
+      Promise.all(tasks).then(results => {
+        if (!results.some(Boolean)) return;
+        this.populateVersions();
+        this.updateUi(this.dom.gridBody.children.length);
+      });
+    }
+
+    async onPackChange(side) {
+      if (side === 'left') {
+        this.leftPack = this.dom.selLeft.value;
+        this.leftVersion = 'current';
+      } else {
+        this.rightPack = this.dom.selRight.value;
+        this.rightVersion = 'current';
+      }
+      this.populateVersions();
+      await this.loadSide(side);
+      this.rebuild();
+      this.hydrateCommits();
+    }
+
+    async onVersionChange(side) {
+      const select = side === 'left' ? this.dom.selLeftVer : this.dom.selRightVer;
+      const pack = side === 'left' ? this.leftPack : this.rightPack;
+      let version = select.value;
+      if (version === 'prompt') {
+        const latest = this.sources.commits(Sources.fileLocale(pack))[0];
+        const entered = window.prompt(`Git commit SHA, branch or tag for language/${pack}:`, latest ? latest.sha : 'main');
+        if (!entered || !entered.trim()) {
+          select.value = side === 'left' ? this.leftVersion : this.rightVersion;
+          return;
+        }
+        version = entered.trim();
+      }
+      if (side === 'left') this.leftVersion = version;
+      else this.rightVersion = version;
+      this.populateVersions();
+      await this.loadSide(side);
+      this.rebuild();
+    }
+
+    previousTargetCommit() {
+      if (this.rightPack.startsWith('local:')) return null;
+      const commits = this.sources.commits(Sources.fileLocale(this.rightPack));
+      if (this.rightVersion === 'current') return commits[1] ? commits[1].sha : null;
+      const idx = commits.findIndex(c => c.sha === this.rightVersion);
+      return idx >= 0 && commits[idx + 1] ? commits[idx + 1].sha : null;
+    }
+
+    async comparePrevious() {
+      const sha = this.previousTargetCommit();
+      if (!sha) return;
+      this.leftPack = this.rightPack;
+      this.leftVersion = sha;
+      ensureOption(this.dom.selLeft, this.leftPack);
+      this.dom.selLeft.value = this.leftPack;
+      this.populateVersions();
+      if (this.dom.filterMode.value === 'all') this.dom.filterMode.value = 'diff';
+      await this.loadSide('left');
+      this.rebuild();
+    }
+
+    loadLocalFile(file, side) {
+      file.text()
+        .then((text) => {
+          const data = Core.parseJsonText(text);
+          if (!Core.isObject(data)) throw new Error('not a JSON object');
+          return this.openLocalPack(file.name.replace(/^.*[\\/]/, ''), data, side);
+        })
+        .catch(err => this.showMessage(`Could not read ${file.name}: ${err.message}`, 'error'));
+    }
+
+    /** A file on the right is stored in the browser, so its draft survives a reload. */
+    async openLocalPack(name, data, side) {
+      const { key, stored } = this.sources.addLocalPack(name, data, side === 'right');
+      const select = side === 'left' ? this.dom.selLeft : this.dom.selRight;
+      ensureOption(select, key, `${name} (local)`);
+      select.value = key;
+      if (side === 'left') {
+        this.leftPack = key;
+        this.leftVersion = 'current';
+      } else {
+        this.rightPack = key;
+        this.rightVersion = 'current';
+      }
+      this.populateVersions();
+      await this.loadSide(side);
+      this.rebuild();
+      if (side === 'right' && !stored) {
+        this.showMessage(`${name}: the browser would not store the file, so edits last until this page closes. Export before leaving.`, 'error');
+      }
+    }
+
+    async createLanguage() {
+      const raw = window.prompt('Locale tag of the new language (for example pl, pt-BR, de-x-test):', '');
+      if (!raw || !raw.trim()) return;
+      let locale;
+      try {
+        [locale] = Intl.getCanonicalLocales(raw.trim());
+      } catch {
+        this.showMessage(`'${raw}' is not a language tag.`, 'error');
+        return;
+      }
+      const file = `${locale}.json`;
+      if ([...this.dom.selRight.options].some(o => o.value === file)) {
+        if (!window.confirm(`A ${file} pack ships already. Open it instead?`)) return;
+        this.dom.selRight.value = file;
+        await this.onPackChange('right');
+        return;
+      }
+      let suggested = locale;
+      try {
+        suggested = new Intl.DisplayNames([locale], { type: 'language' }).of(locale) || locale;
+      } catch {
+        // The tag itself is the suggestion
+      }
+      const name = window.prompt(`Native name of ${locale}, as the language picker shows it:`, suggested);
+      if (!name || !name.trim()) return;
+      const meta = { kind: 'language', locale, name: name.trim(), dir: textDirection(locale), fallback: null };
+      await this.openLocalPack(file, { meta }, 'right');
+      this.dom.filterMode.value = 'missing-right';
+      this.syncUrl();
+      this.render();
+      this.showMessage(`${file} created in this browser. Translate in the grid, or use Tools to export LLM batches; Export Pack writes the file to add as language/${file}.`, 'info');
+    }
+
+    /** A grid row action; rerender the row in place, or the grid when the row set changes. */
+    rowAction(key, mutate, rowsChange = false) {
+      mutate();
+      if (rowsChange) this.recomputeRenames();
+      this.refreshChangeFilter();
+      if (this.dom.gridBody.querySelector(`tr[data-key="${CSS.escape(key)}"]`)) {
+        this.grid.renderRowOnly(key, this.gridState());
+        this.updateStats();
+      } else {
+        this.render();
+      }
+      this.reportSaveFailure();
+    }
+
+    copyLeft(key) {
+      const same = this.left.locale === this.target.locale;
+      this.rowAction(key, () => this.target.copyValue(
+        key,
+        this.left.flat[key],
+        same ? this.left.tracking.flags.get(key) : undefined,
+        same ? this.left.tracking.src.get(key) : undefined
+      ));
+    }
+
+    moveOrphan(from, to) {
+      if (this.target.has(to)) {
+        this.showMessage(`Cannot move '${from}' to '${to}': it has a translation already.`, 'error');
+        return;
+      }
+      const oldEn = this.left.isEnglish && Object.hasOwn(this.left.flat, from) ? this.left.flat[from] : undefined;
+      this.target.move(from, to, oldEn);
+      this.rebuild();
+      this.reportSaveFailure();
+    }
+
+    newValueFor(key) {
+      const template = Object.hasOwn(this.schema.flat, key) ? this.schema.flat[key] : this.left.flat[key];
+      if (!Rules.isPlural(template)) return '';
+      return Object.fromEntries(Rules.requiredForms(this.target.locale).map(form => [form, '']));
+    }
+
+    validate(en, val) {
+      if (!Rules.isText(en)) return [];
+      const warnings = Rules.compareText(en, val).map(problem => (PROBLEM_TEXT[problem.code] || (() => problem.code))(problem));
+      if (Rules.isPlural(val)) {
+        const locale = this.target.locale;
+        const missing = Rules.requiredForms(locale).filter(form => !Object.hasOwn(val, form));
         if (missing.length) warnings.push(`Plural forms ${locale} uses, missing: ${missing.join(', ')} (other shows instead)`);
       }
       return warnings;
     }
 
-    resolvePath(filename) {
-      if (!filename) return '';
-      if (filename.startsWith('blob:') || filename.startsWith('data:') || filename.startsWith('/') || filename.startsWith('./') || filename.startsWith('../')) {
-        return filename;
+    pruneOrphans() {
+      if (!Object.keys(this.schema.flat).length) return;
+      const orphans = Object.keys(this.target.flat).filter(k => !Object.hasOwn(this.schema.flat, k));
+      if (!orphans.length || !window.confirm(`Delete ${orphans.length} orphan key(s) absent from en.json?`)) return;
+      this.target.removeKeys(orphans);
+      this.rebuild();
+      this.reportSaveFailure();
+    }
+
+    undoChangeSet() {
+      const id = this.dom.filterMode.value.slice(4);
+      const set = this.target.sets.find(s => s.id === id);
+      if (!set) return;
+      const count = Object.keys(set.after).length;
+      if (!window.confirm(`Undo "${set.label}" (${count} keys)? Keys edited since keep their newer value.`)) return;
+      const res = this.target.undoSet(id);
+      this.dom.filterMode.value = 'modified';
+      this.rebuild();
+      this.showMessage(`Undid "${set.label}": ${res.restored} restored${res.kept ? `, ${res.kept} kept (edited since)` : ''}.`, 'info');
+      this.reportSaveFailure();
+    }
+
+    stampFromSource() {
+      if (this.dom.btnStampSource.disabled) return;
+      const ref = this.sourceLabel();
+      if (!window.confirm(`Record ${ref} as the English each translated key of ${this.target.locale} was made against?\n\nKeys that carry a stamp keep it. Keys whose English changed since ${ref} then show EN changed.`)) return;
+      const count = this.target.stampFrom(this.left.flat, `Stamp from ${ref}`);
+      this.showModal(this.dom.modalTools, false);
+      this.rebuild();
+      this.showMessage(`Stamped ${count} keys from ${ref}. Export the pack to keep the stamps.`, 'info');
+      this.reportSaveFailure();
+    }
+
+    async discardDraft() {
+      const t = this.target;
+      const name = this.rightPack.replace(/^local:/, '');
+      if (t.modified.size) {
+        if (!window.confirm(`Discard all ${t.modified.size} unsaved changes to ${name}?`)) return;
+        t.discardDraft();
       }
-      return `../${filename}`;
-    }
-
-    async fetchPack(filename) {
-      const path = this.resolvePath(filename);
-      try {
-        const resp = await fetch(path);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        return await resp.json();
-      } catch (err) {
-        this.showError(`Failed to fetch '${path}': ${err.message}. Use local file inputs if running on file://.`);
-        return {};
+      if (this.rightPack.startsWith('local:') && window.confirm(`Remove ${name} from this browser? The file on your computer is not touched.`)) {
+        t.discardDraft();
+        this.sources.removeLocalPack(this.rightPack);
+        const option = [...this.dom.selRight.options].find(o => o.value === this.rightPack);
+        if (option) option.remove();
+        this.rightPack = this.defaultTargetPack(this.sources.shippedPacks());
+        this.rightVersion = 'current';
+        this.dom.selRight.value = this.rightPack;
+        this.populateVersions();
       }
+      await this.loadSide('right');
+      this.rebuild();
     }
 
-    ensureOption(selectEl, value) {
-      if (!Array.from(selectEl.options).some(o => o.value === value)) selectEl.add(new Option(value, value));
-      selectEl.value = value;
-    }
-
-    attachFileInput(fileInput, side) {
-      fileInput.addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          try {
-            const cleanText = evt.target.result.trim().replace(/^\uFEFF/, '');
-            const data = JSON.parse(cleanText);
-            const sel = side === 'left' ? this.dom.selLeft : this.dom.selRight;
-            this.ensureOption(sel, file.name);
-            this.applyLoadedData(side, data, file.name);
-          } catch (err) {
-            this.showError(`JSON Parse error in ${file.name}: ${err.message}`);
-          }
-        };
-        reader.readAsText(file);
-      });
-    }
-
-    setupDropZone(dropZone, side) {
-      dropZone.addEventListener('dragenter', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dropZone.classList.add('drop-active');
-      });
-
-      dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-
-      dropZone.addEventListener('dragleave', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('drop-active');
-      });
-
-      dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dropZone.classList.remove('drop-active');
-
-        const file = e.dataTransfer?.files?.[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = (evt) => {
-          try {
-            const cleanText = evt.target.result.trim().replace(/^\uFEFF/, '');
-            const data = JSON.parse(cleanText);
-            const sel = side === 'left' ? this.dom.selLeft : this.dom.selRight;
-            this.ensureOption(sel, file.name);
-            this.applyLoadedData(side, data, file.name);
-          } catch (err) {
-            this.showError(`Error reading dropped file ${file.name}: ${err.message}`);
-          }
-        };
-        reader.readAsText(file);
-      });
-    }
-
-    async loadSelected(side, triggerRebuild = true) {
-      const selectEl = side === 'left' ? this.dom.selLeft : this.dom.selRight;
-      const filename = selectEl.value;
-      const data = await this.fetchPack(filename);
-      this.applyLoadedData(side, data, filename, triggerRebuild);
-    }
-
-    applyLoadedData(side, data, filename, triggerRebuild = true) {
-      this.showError(null);
-      const cleanName = filename.replace(/^.*[\\/]/, '');
-      if (side === 'left') {
-        this.leftData = data;
-        this.dom.thLeft.textContent = cleanName;
-      } else {
-        this.rightData = data;
-        this.dom.thRight.textContent = cleanName;
-        this.rightLocale = data.meta?.locale || cleanName.split('.')[0] || 'en';
-        this.loadDraft();
+    exportPack(diffOnly) {
+      if (!this.target.editable) return;
+      if (!Object.keys(this.schema.flat).length && this.target.tracked) {
+        this.showMessage('en.json is not loaded: dotted keys such as 2.5d may split, and key order follows the pack.', 'error');
       }
-
-      if (triggerRebuild) this.rebuildComparison();
+      const name = this.rightPack.replace(/^local:/, '');
+      const file = diffOnly ? `${this.target.locale}.diff.json` : name.endsWith('.json') ? name : `${this.target.locale}.json`;
+      Core.downloadJson(file, this.target.buildPack({ diffOnly }));
     }
 
-    getDraftStorageKey() {
-      return `i18n_draft_${this.rightLocale}`;
-    }
-
-    saveDraft() {
-      if (!this.rightLocale) return;
-      const draft = {};
-      for (const key of this.modifiedKeys) {
-        draft[key] = this.flatRight[key];
-      }
-      storage.set(this.getDraftStorageKey(), JSON.stringify(draft));
-    }
-
-    loadDraft() {
-      this.flatRight = this.flatten(this.rightData);
-      this.originalRight = JSON.parse(JSON.stringify(this.flatRight));
-      this.modifiedKeys.clear();
-
-      const rawDraft = storage.get(this.getDraftStorageKey());
-      if (!rawDraft) return;
-
-      try {
-        const draft = JSON.parse(rawDraft);
-        for (const [k, v] of Object.entries(draft)) {
-          this.flatRight[k] = v;
-          this.modifiedKeys.add(k);
-        }
-      } catch {
-        storage.remove(this.getDraftStorageKey());
-      }
-    }
-
-    rebuildComparison() {
-      this.leftDir = this.leftData.meta?.dir === 'rtl' ? 'rtl' : 'ltr';
-      this.rightDir = this.rightData.meta?.dir === 'rtl' ? 'rtl' : 'ltr';
-
-      this.dom.thLeft.className = this.leftDir === 'rtl' ? 'col-dir-rtl' : 'col-dir-ltr';
-      this.dom.thRight.className = this.rightDir === 'rtl' ? 'col-dir-rtl' : 'col-dir-ltr';
-
-      this.flatLeft = this.flatten(this.leftData);
-      if (!this.modifiedKeys.size) {
-        this.flatRight = this.flatten(this.rightData);
-        this.originalRight = JSON.parse(JSON.stringify(this.flatRight));
-      }
-
-      const seen = new Set();
-      this.allKeys = [];
-      for (const k of Object.keys(this.flatLeft)) {
-        seen.add(k);
-        this.allKeys.push(k);
-      }
-      for (const k of Object.keys(this.flatRight)) {
-        if (!seen.has(k)) {
-          seen.add(k);
-          this.allKeys.push(k);
-        }
-      }
-
-      // G-code comments are worded from en.json alone: nothing to translate.
-      this.allKeys = this.allKeys.filter(key => !Rules.isEnglishOnly(key));
-
-      this.syncUrl();
-      this.render();
+    /** Shows an applied import as its change set, ready to review. */
+    afterImport(set, label, rejected) {
+      this.refreshChangeFilter();
+      if (set) this.dom.filterMode.value = `set:${set.id}`;
+      this.rebuild();
+      this.showModal(this.dom.modalTools, false);
+      this.showMessage(set
+        ? `${label}: ${Object.keys(set.after).length} keys changed, shown now. Approve, edit or ↶ each, or Undo Set.${rejected ? ` ${rejected} rejected: Tools → Export Rejected as Batch.` : ''}`
+        : `${label}: nothing changed.`, 'info');
+      this.reportSaveFailure();
     }
 
     syncUrl() {
       const url = new URL(window.location);
-      url.searchParams.set('left', this.dom.selLeft.value);
-      url.searchParams.set('right', this.dom.selRight.value);
-      url.searchParams.set('filter', this.dom.filterMode.value);
-      if (this.selectedKey) url.searchParams.set('key', this.selectedKey);
-      else url.searchParams.delete('key');
+      const params = url.searchParams;
+      const put = (name, value, keep) => (keep ? params.set(name, value) : params.delete(name));
+      put('left', this.leftPack, !this.leftPack.startsWith('local:'));
+      put('leftVer', this.leftVersion, this.leftVersion !== 'current' && !this.leftPack.startsWith('local:'));
+      put('right', this.rightPack, !this.rightPack.startsWith('local:'));
+      put('rightVer', this.rightVersion, this.rightVersion !== 'current' && !this.rightPack.startsWith('local:'));
+      put('filter', this.dom.filterMode.value, true);
+      put('key', this.selectedKey, Boolean(this.selectedKey));
       window.history.replaceState(null, '', url.toString());
     }
 
     selectRow(key, scroll = false) {
       this.selectedKey = key;
-      document.querySelectorAll('tr.selected').forEach(r => r.classList.remove('selected'));
-      const tr = document.querySelector(`tr[data-key="${CSS.escape(key)}"]`);
-      if (tr) {
-        tr.classList.add('selected');
-        if (scroll) tr.scrollIntoView({ block: 'center' });
-      }
+      this.grid.selectRow(key, scroll);
       this.syncUrl();
     }
 
-    handleKeyboardNav(e) {
-      if (['ArrowDown', 'ArrowUp'].includes(e.key) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
-        document.body.classList.add('is-keyboard-nav');
-        const rows = Array.from(this.dom.gridBody.querySelectorAll('tr'));
-        if (!rows.length) return;
-        e.preventDefault();
-        let idx = rows.findIndex(r => r.dataset.key === this.selectedKey);
-        if (e.key === 'ArrowDown') idx = idx < rows.length - 1 ? idx + 1 : 0;
-        else idx = idx > 0 ? idx - 1 : rows.length - 1;
-        this.selectRow(rows[idx].dataset.key, true);
+    showModal(modal, visible) {
+      if (visible) {
+        this.lastModalTrigger = document.activeElement;
+        modal.style.display = 'flex';
+        const close = modal.querySelector('.modal-close');
+        if (close) close.focus();
+        return;
       }
+      modal.style.display = 'none';
+      if (modal === this.dom.modalWelcome) Core.storage.set('i18n_comparator_welcome_seen', '1');
+      if (this.lastModalTrigger && this.lastModalTrigger !== document.body && this.lastModalTrigger.focus) this.lastModalTrigger.focus();
+      this.lastModalTrigger = null;
     }
 
-    updateValue(key, val) {
-      const isDifferent = JSON.stringify(val) !== JSON.stringify(this.originalRight[key]);
-      if (isDifferent) {
-        this.flatRight[key] = val;
-        this.modifiedKeys.add(key);
-      } else {
-        this.flatRight[key] = this.originalRight[key];
-        this.modifiedKeys.delete(key);
-      }
-      this.saveDraft();
-      this.renderRowOnly(key);
-      this.updateStats();
-    }
-
-    revertKey(key) {
-      if (!this.modifiedKeys.has(key)) return;
-      if (this.originalRight[key] !== undefined) this.flatRight[key] = JSON.parse(JSON.stringify(this.originalRight[key]));
-      else delete this.flatRight[key];
-      this.modifiedKeys.delete(key);
-      this.saveDraft();
-      this.renderRowOnly(key);
-      this.updateStats();
-    }
-
-    renderRowOnly(key) {
-      const tr = this.dom.gridBody.querySelector(`tr[data-key="${CSS.escape(key)}"]`);
-      if (!tr) return;
-      const replacement = this.buildRow(key);
-      tr.replaceWith(replacement);
-      if (key === this.selectedKey) replacement.classList.add('selected');
-    }
-
-    render() {
-      const filter = this.dom.filterMode.value;
-      const search = this.dom.searchInput.value.trim().toLowerCase();
-
-      this.dom.gridBody.innerHTML = '';
-      const fragment = document.createDocumentFragment();
-
-      let renderedCount = 0;
-      let missingRightCount = 0;
-      let mismatchCount = 0;
-
-      for (const key of this.allKeys) {
-        const hasLeft = Object.prototype.hasOwnProperty.call(this.flatLeft, key);
-        const hasRight = Object.prototype.hasOwnProperty.call(this.flatRight, key);
-        const leftVal = hasLeft ? this.flatLeft[key] : undefined;
-        const rightVal = hasRight ? this.flatRight[key] : undefined;
-
-        if (!hasRight) missingRightCount++;
-
-        const warnings = this.validateKey(leftVal, rightVal, this.rightLocale);
-        const hasWarning = warnings.length > 0;
-        if (hasWarning) mismatchCount++;
-
-        const leftStr = this.serializeForSearch(leftVal);
-        const rightStr = this.serializeForSearch(rightVal);
-
-        if (filter === 'missing-right' && hasRight) continue;
-        if (filter === 'missing-left' && hasLeft) continue;
-        if (filter === 'diff' && leftStr === rightStr) continue;
-        if (filter === 'warnings' && !hasWarning) continue;
-        if (filter === 'modified' && !this.modifiedKeys.has(key)) continue;
-
-        if (search) {
-          const matchKey = key.toLowerCase().includes(search);
-          const matchLeft = hasLeft && leftStr.toLowerCase().includes(search);
-          const matchRight = hasRight && rightStr.toLowerCase().includes(search);
-          if (!matchKey && !matchLeft && !matchRight) continue;
+    handleKeyboard(e) {
+      if (e.key === 'Escape') {
+        const open = [this.dom.modalTools, this.dom.modalWelcome].find(m => m.style.display === 'flex');
+        if (open) {
+          e.preventDefault();
+          this.showModal(open, false);
         }
-
-        fragment.appendChild(this.buildRow(key, warnings));
-        renderedCount++;
+        return;
       }
-
-      this.dom.gridBody.appendChild(fragment);
-      this.dom.stats.textContent = `Showing ${renderedCount} / ${this.allKeys.length} keys | Missing: ${missingRightCount} | Warnings: ${mismatchCount} | Modified: ${this.modifiedKeys.size}`;
-
-      if (this.selectedKey) this.selectRow(this.selectedKey, true);
-    }
-
-    updateStats() {
-      const missingRightCount = this.allKeys.filter(k => !Object.prototype.hasOwnProperty.call(this.flatRight, k)).length;
-      this.dom.stats.textContent = `Total: ${this.allKeys.length} | Missing: ${missingRightCount} | Modified: ${this.modifiedKeys.size}`;
-    }
-
-    serializeForSearch(val) {
-      if (val === undefined || val === null) return '';
-      if (typeof val === 'string') return val;
-      if (this.isPluralNode(val)) return Object.values(val).join(' ');
-      return JSON.stringify(val);
-    }
-
-    buildRow(key, warnings = null) {
-      const hasLeft = Object.prototype.hasOwnProperty.call(this.flatLeft, key);
-      const hasRight = Object.prototype.hasOwnProperty.call(this.flatRight, key);
-      const leftVal = hasLeft ? this.flatLeft[key] : undefined;
-      const rightVal = hasRight ? this.flatRight[key] : undefined;
-
-      if (!warnings) warnings = this.validateKey(leftVal, rightVal, this.rightLocale);
-
-      const tr = document.createElement('tr');
-      tr.dataset.key = key;
-      if (this.modifiedKeys.has(key)) tr.classList.add('row-modified');
-
-      tr.addEventListener('click', () => {
-        document.body.classList.remove('is-keyboard-nav');
-        this.selectRow(key);
-      });
-
-      const tdKey = document.createElement('td');
-      tdKey.className = 'key-cell';
-      tdKey.textContent = key;
-
-      if (this.modifiedKeys.has(key)) {
-        const revBtn = document.createElement('button');
-        revBtn.type = 'button';
-        revBtn.className = 'btn-revert';
-        revBtn.title = 'Revert key changes';
-        revBtn.textContent = '↶';
-        revBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.revertKey(key);
-        });
-        tdKey.appendChild(revBtn);
-      }
-      tr.appendChild(tdKey);
-
-      const tdLeft = document.createElement('td');
-      tdLeft.className = this.leftDir === 'rtl' ? 'col-dir-rtl' : 'col-dir-ltr';
-      if (!hasLeft) tdLeft.innerHTML = '<span class="missing">[MISSING]</span>';
-      else this.renderStaticCell(tdLeft, leftVal);
-      tr.appendChild(tdLeft);
-
-      const tdRight = document.createElement('td');
-      tdRight.className = this.rightDir === 'rtl' ? 'col-dir-rtl' : 'col-dir-ltr';
-      if (!hasRight) {
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button';
-        addBtn.className = 'btn-add-translation';
-        addBtn.textContent = '+ Add Translation';
-        addBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const initialVal = this.isPluralNode(leftVal) ? Object.fromEntries(Object.keys(leftVal).map(k => [k, ''])) : '';
-          this.updateValue(key, initialVal);
-        });
-        tdRight.appendChild(addBtn);
-      } else {
-        this.renderEditableCell(tdRight, key, rightVal);
-        if (warnings.length) {
-          for (const w of warnings) {
-            const badge = document.createElement('div');
-            badge.className = 'badge';
-            badge.textContent = w;
-            tdRight.appendChild(badge);
-          }
-        }
-      }
-      tr.appendChild(tdRight);
-
-      return tr;
-    }
-
-    renderStaticCell(td, val) {
-      if (typeof val === 'string') {
-        td.textContent = val;
-      } else if (this.isPluralNode(val)) {
-        for (const [form, str] of Object.entries(val)) {
-          const line = document.createElement('div');
-          line.className = 'plural-line';
-          line.textContent = `[${form}] ${str}`;
-          td.appendChild(line);
-        }
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key) || ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      document.body.classList.add('is-keyboard-nav');
+      e.preventDefault();
+      const next = this.grid.moveSelection(e.key === 'ArrowDown' ? 1 : -1, this.selectedKey);
+      if (next) {
+        this.selectedKey = next;
+        this.syncUrl();
       }
     }
 
-    renderEditableCell(td, key, val) {
-      if (typeof val === 'string') {
-        const input = document.createElement('textarea');
-        input.className = 'cell-editor';
-        input.value = val;
-        input.dir = this.rightDir;
-        input.setAttribute('aria-label', key);
-        input.addEventListener('change', () => this.updateValue(key, input.value));
-        td.appendChild(input);
-      } else if (this.isPluralNode(val)) {
-        const container = document.createElement('div');
-        container.className = 'plural-editor-container';
-        const required = Rules.requiredForms(this.rightLocale);
-        const targetForms = Rules.PLURAL_FORMS.filter(form => required.includes(form) || Object.hasOwn(val, form));
-        for (const form of targetForms) {
-          const row = document.createElement('div');
-          row.className = 'plural-editor-row';
-          const label = document.createElement('span');
-          label.className = 'plural-label';
-          label.textContent = form;
-          const input = document.createElement('input');
-          input.type = 'text';
-          input.className = 'plural-input';
-          input.dir = this.rightDir;
-          input.value = val[form] || '';
-          input.setAttribute('aria-label', `${key} [${form}]`);
-          input.addEventListener('change', () => {
-            const copy = { ...val, [form]: input.value };
-            this.updateValue(key, copy);
-          });
-          row.appendChild(label);
-          row.appendChild(input);
-          container.appendChild(row);
-        }
-        td.appendChild(container);
+    showMessage(text, kind = 'error') {
+      const bar = this.dom.messageBar;
+      bar.style.display = text ? 'block' : 'none';
+      bar.textContent = text || '';
+      bar.classList.toggle('is-info', kind === 'info');
+    }
+
+    reportSaveFailure() {
+      if (this.target.saveFailed) {
+        this.showMessage('The browser would not store the draft (storage full or blocked): export before closing this page.', 'error');
       }
-    }
-
-    exportJson(diffOnly = false) {
-      const cleanTargetName = this.dom.selRight.value.replace(/^.*[\\/]/, '');
-      const filename = diffOnly ? `${this.rightLocale}.diff.json` : cleanTargetName.endsWith('.json') ? cleanTargetName : `${this.rightLocale}.json`;
-      // Keys in the source pack's order, then the target's own, so a pack
-      // diffs cleanly against English. A blank value is no translation:
-      // it is left out, and the app shows English.
-      const flat = {};
-      for (const key of this.allKeys) {
-        if (!Object.hasOwn(this.flatRight, key) || (diffOnly && !this.modifiedKeys.has(key))) continue;
-        if (!Rules.isBlank(this.flatRight[key])) flat[key] = this.flatRight[key];
-      }
-      const outputObject = {};
-      if (!diffOnly && this.rightData._projectInfo) outputObject._projectInfo = this.rightData._projectInfo;
-      outputObject.meta = diffOnly
-        ? { locale: this.rightLocale, dir: this.rightDir }
-        : { ...(this.rightData.meta || {}), locale: this.rightLocale, dir: this.rightDir };
-      Object.assign(outputObject, this.unflatten(flat));
-      const blob = new Blob([JSON.stringify(outputObject, null, 2) + '\n'], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.href = url;
-      downloadAnchor.download = filename;
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }
-
-    initFontSize() {
-      const sz = parseInt(storage.get('i18n_font_size') || '15', 10);
-      this.setFontSize(sz);
-    }
-
-    setFontSize(px) {
-      const clamped = Math.max(12, Math.min(26, px));
-      document.documentElement.style.setProperty('--font-size', `${clamped}px`);
-      storage.set('i18n_font_size', String(clamped));
-    }
-
-    adjustFontSize(delta) {
-      const current = parseInt(storage.get('i18n_font_size') || '15', 10);
-      this.setFontSize(current + delta);
     }
   }
 
-  document.addEventListener('DOMContentLoaded', () => { window.comparatorApp = new I18nComparator(); });
+  document.addEventListener('DOMContentLoaded', () => {
+    window.comparatorApp = new I18nComparator();
+  });
 })();

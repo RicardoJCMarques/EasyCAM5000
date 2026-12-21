@@ -14,7 +14,6 @@
 
   const ROOT = globalThis;
   const D = ROOT.CAMConfig.defaults;
-  const debugState = D.debug;
 
   class BaseOperationHandler {
     constructor(core) {
@@ -135,33 +134,10 @@
       const topology = GeometryTopology.classifyCutoutTopology(loops);
       if (!topology.some(t => t.isHole)) return resolved;
 
-      // Group holes under their parent outers. Standalone outers (no holes)
-      // are emitted as their ORIGINAL primitive so analytic arcs survive;
-      // only true compounds (outer + hole contours) must be polygonized
-      // into a PathPrimitive.
-      // TODO(contour-order) - see GeometryTopology.assembleCutoutCompounds.
-      const outers = topology.filter(t => !t.isHole);
-      const holes  = topology.filter(t => t.isHole);
-      const merged = [];
-
-      for (const outer of outers) {
-        const children = holes.filter(h => h.parentIdx === outer.originalIdx);
-        if (children.length === 0) {
-          merged.push(sourceOf.get(outer.loop) || outer.loop);
-        } else {
-          const newContours = [outer.loop.contours[0]];
-          for (const child of children) {
-            newContours.push(child.loop.contours[0]);
-          }
-          merged.push(new PathPrimitive(newContours, { ...outer.loop.properties }));
-        }
-      }
-
-      // Orphan holes (no parent) - keep as their original primitive
-      for (const hole of holes) {
-        if (hole.parentIdx === null) merged.push(sourceOf.get(hole.loop) || hole.loop);
-      }
-
+      // Group holes under their parent outers. A loop that stands alone
+      // reverts to its ORIGINAL primitive so analytic arcs survive; only a
+      // true compound (outer + hole contours) is built as a PathPrimitive.
+      const merged = GeometryTopology.assembleCompounds(topology, { single: r => sourceOf.get(r.loop) || r.loop });
       this.debug(`Tier 2: merged ${loops.length} loop(s) → ${merged.length} primitive(s)`);
       return [...merged, ...passthru];
     }
@@ -290,13 +266,18 @@
     }
 
     /**
-     * Toolpath optimization policy - controls how the optimizer
-     * orders and clusters this operation's plans.
+     * Toolpath optimization policy - controls how the optimizer orders and clusters
+     * this operation's plans.
      * staydownPartition:
-     *  shape     - hard wall per shapeKey; staydown never crosses shapes (profile, pocket, cutout)
+     *  shape - hard wall per shapeKey; staydown never crosses shapes (profile, pocket, cutout)
      *  proximity - proximity clusters are the staydown unit; ignores shapeKey (isolation, clearing)
-     * Override in subclasses. Base default suits single-pass and
-     * multi-depth profile/cutout operations.
+     * insideFirst: true cuts every hole of a shape before that shape's
+     * outer contour (through cuts: profile).
+     * releasesPart: true for the cut that frees the part from the stock (cutout). Its holes run
+     * first in travel order, then its outer contours smallest first; a hole that frames another
+     * part waits for that part's outline. The operation runs after every other operation of its
+     * program (CamCore.runStages).
+     * Base default: shape partition, no cut-order rule.
      */
     getToolpathPolicy() {
       return { staydownPartition: 'shape' };
@@ -336,11 +317,7 @@
     }
 
     debug(message, data = null) {
-      if (debugState.enabled) {
-        const tag = `[${this.constructor.name}]`;
-        if (data) console.log(`${tag} ${message}`, data);
-        else console.log(`${tag} ${message}`);
-      }
+      DebugLog.log('BaseOperationHandler', message, data);
     }
   }
 

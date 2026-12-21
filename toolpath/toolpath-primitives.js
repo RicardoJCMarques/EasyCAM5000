@@ -11,24 +11,18 @@
 
 (function() {
   'use strict';
-  const ROOT = globalThis;
 
+  const ROOT = globalThis;
   const PRECISION = ROOT.CAMConfig.constants.precision.coordinate;
 
   /** Lightweight motion command structure */
-  // TODO(command-stream-memory) - one heap object per move; a relief
-  // finishing pass holds hundreds of thousands live through translate →
-  // optimize → machine-process → export, and every { ...cmd } clone
-  // doubles the transient count. Fix is packed storage inside
-  // ToolpathPlan (Uint8Array opcodes + Float32Array coords + sparse map
-  // for dwell/peck/canned, plus a lane for the rotary 'a'), with
-  // MotionCommand surviving as the boxed view for the in-place writers
-  // (tab planner, reversePlan). Belongs in plan storage, not the
-  // consumers, and touches five modules at once - do it in a quiet window.
-  // Sharing one command object across depth-level plans is NOT the cheap
-  // version of this: insertIndexMoves elevates cmd.z in place, so a shared
-  // object takes the apothem once per plan. The packed stream needs a boxed
-  // writable view, or index elevation has to move to emission.
+  // NOTE - one heap object per move, by design: planning
+  // (translate → optimize → machine-process) works on plain, writable commands.
+  // If a large relief job needs the memory, pack the machine-ready stream into a
+  // batch object after the machine pass, for export and preview only.
+  // Sharing one command object across depth-level plans is NOT a cheap version of
+  // this: insertIndexMoves elevates cmd.z in place, so a shared object takes the
+  // apothem once per plan.
   class MotionCommand {
     constructor(type, coords, params = {}) {
       this.type = type; // 'RAPID', 'LINEAR', 'ARC_CW', 'ARC_CCW', 'PLUNGE', 'RETRACT', 'DWELL'
@@ -61,19 +55,15 @@
       this.commands = [];
       this.metadata = {
         tool: null,
-        estimatedTime: 0,
         boundingBox: null,
-        totalDistance: 0,
         depthLevels: [],
         entryPoint: null,
         exitPoint: null,
         cutDepth: 0,
         feedRate: 150,
-        direction: 'climb',
         isClosedLoop: false,
         isSimpleCircle: false,
-        primitiveType: 'unknown',
-        hasArcs: false
+        primitiveType: 'unknown'
       };
     }
 
@@ -162,58 +152,6 @@
       const dy = first.y - last.y;
       const threshold = precision !== undefined ? precision : PRECISION;
       return (dx * dx + dy * dy) < (threshold * threshold);
-    }
-
-    /**
-     * Signed arc sweep in radians.
-     * Precedence:
-     * 1. An explicit sweepAngle is ground truth and is returned
-     *    verbatim (including 0). The arc reconstructor emits ±2π for
-     *    full circles precisely because angles CANNOT express one -
-     *    start === end gives a derived sweep of 0.
-     * 2. Otherwise fold (end - start) into the direction's half-plane.
-     * 3. Full-circle rescue, for angle-derived sweeps only: a sweep of
-     *    ~0 whose chord is COINCIDENT (not merely short - that would
-     *    promote a micro-arc) and whose radius is real is a full
-     *    circle. Without it, a full circle becomes a zero-length linear
-     *    move and vanishes from the G-code.
-     * Sign note: callers that only gate on |sweep| may pass a
-     * post-mirror `clockwise` alongside pre-transform angles; the
-     * magnitude is unaffected. Callers that consume the sign must pass
-     * a consistent pair.
-     *
-     * Machine-space fallback. graphics-exporter and the simulator rebuild arcs
-     * from I/J commands and have no sweepAngle at all, so the chord-coincidence
-     * rescue is the only full-circle signal they get.
-     *
-     * Geometry-space callers (translator, tab planner) always pass an explicit
-     * sweepAngle, which short-circuits on the first line - by then the arc
-     * reconstructor has already guaranteed +/-2*PI on circular contours via
-     * GeometryUtils.analyzeCircleRing. Do not add a second geometric test here.
-     * @param {Object} o
-     * @param {number}  [o.sweepAngle] - explicit signed sweep, if known
-     * @param {number}  [o.startAngle]
-     * @param {number}  [o.endAngle]
-     * @param {boolean} [o.clockwise]
-     * @param {number}  [o.chord]    - |end - start| distance
-     * @param {number}  [o.radius]   - guards the rescue vs degenerates
-     * @param {number}  [o.eps]      - angular epsilon
-     * @returns {number} signed sweep (negative = CW)
-     */
-    static normalizeArcSweep(o = {}) {
-      const TAU = 2 * Math.PI;
-      const eps = o.eps ?? 1e-9;
-      const cw = o.clockwise === true;
-      if (Number.isFinite(o.sweepAngle)) return o.sweepAngle;
-      let sweep = (o.endAngle || 0) - (o.startAngle || 0);
-      if (cw) if (sweep >= eps) sweep -= TAU;
-      else if (sweep <= -eps) sweep += TAU;
-      if (Math.abs(sweep) < eps) {
-        const coincident = o.chord !== undefined && o.chord < PRECISION;
-        const hasRadius = o.radius === undefined || o.radius > eps;
-        if (coincident && hasRadius) return cw ? -TAU : TAU;
-      }
-      return sweep;
     }
   }
 

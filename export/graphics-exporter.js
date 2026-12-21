@@ -14,9 +14,7 @@
   const ROOT = globalThis;
 
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
 
   class GraphicsExporter{
     constructor(lang) {
@@ -109,19 +107,21 @@
         paletteLumping: style.paletteLumping,
         includeComments: overrides.includeComments,
       };
-      const buildLayer = (op) => {
+      // The exporter draws circles and contour paths. Other closed analytic
+      // shapes (a laser drill slot cut on the line comes back as an obround)
+      // go through their path.
+      const drawable = p => (p.type === 'obround' || p.type === 'rectangle') ? GeometryUtils.primitiveToPath(p) || p : p;
+      const buildLayer = op => {
         if (!op.offsets || op.offsets.length === 0) return null;
         const passes = op.offsets.map((offset, idx) => ({
-          passIndex: idx + 1,
           type: offset.type || 'offset',
-          primitives: offset.primitives || [],
+          primitives: (offset.primitives || []).map(drawable),
           metadata: {
             ...(offset.metadata || {}),
-            offsetType: offset.offsetType || 'external',
             thermalGroup: offset.metadata?.thermalGroup || 'shell',
             pass: offset.pass || idx + 1,
-            distance: offset.distance,
-          },
+            distance: offset.distance
+          }
         }));
         let layerName = op.type;
         if (op.type === 'stencil') {
@@ -267,8 +267,9 @@
                   expand(pt.x, pt.y);
                 }
                 for (const arc of this.buildArcMap(c, prim.arcSegments).values()) {
+                  const sweep = GeometryTessellation.sweepOf(arc);
                   for (const dir of axisDirs) {
-                    if (!GeometryPoints.arcPassesAngle(arc.startAngle, arc.endAngle, arc.clockwise, dir.angle)) continue;
+                    if (!GeometryTessellation.arcPasses(arc.startAngle, sweep, dir.angle)) continue;
                     expand(arc.center.x + arc.radius * dir.x, arc.center.y + arc.radius * dir.y);
                   }
                 }
@@ -756,173 +757,132 @@
       return parseFloat(value.toFixed(precision)).toString();
     }
 
-    /**
-     * Builds SVG path 'd' attribute
-     */
+    /** Builds SVG path 'd' attribute */
     buildRawPathData(primitives, origin = { x: 0, y: 0 }) {
       const chunks = [];
       const prec = this.DECIMAL;
-      const fmt = (n) => this.formatNumber(n, prec);
-
+      const fmt = n => this.formatNumber(n, prec);
       for (const prim of primitives) {
         if (prim.type === 'circle') continue;
         if (!prim.contours || prim.contours.length === 0) continue;
-
         for (const contour of prim.contours) {
           const pts = contour.points;
           if (!pts || pts.length < 2) continue;
-
           const arcMap = this.buildArcMap(contour, prim.arcSegments);
-
           // Shift absolute initial positioning
           let cx = pts[0].x - origin.x;
           let cy = pts[0].y - origin.y;
           // Start absolute
           let d = `M${fmt(cx)} ${fmt(cy)}`;
-
-          // Helper to append optimized relative line
+          // Relative line; the origin shift cancels out of the delta
           const appendRelLine = (tx, ty) => {
-            // Relative changes remain perfectly identical since the origin scalar cancels out
-            const dx = (tx - origin.x) - cx;
-            const dy = (ty - origin.y) - cy;
-            const sDx = fmt(dx);
-            const sDy = fmt(dy);
+            const sDx = fmt(tx - origin.x - cx);
+            const sDy = fmt(ty - origin.y - cy);
             // Skip space if the Y value starts with a minus sign
-            const sep = sDy.startsWith('-') ? '' : ' ';
-            d += `l${sDx}${sep}${sDy}`;
-            cx = tx - origin.x; 
+            d += `l${sDx}${sDy.startsWith('-') ? '' : ' '}${sDy}`;
+            cx = tx - origin.x;
             cy = ty - origin.y;
           };
-
+          // Arcs stay absolute; a full turn is two half arcs, since one SVG
+          // arc cannot end where it starts.
+          const appendArc = (arc, from, to) => {
+            const span = GeometryTessellation.sweepOf(arc);
+            const sR = fmt(arc.radius);
+            const sweep = arc.clockwise ? 0 : 1;
+            if (Math.abs(span) >= Math.PI * 1.99) {
+              // Shift absolute midpoint positions
+              const mx = 2 * arc.center.x - from.x - origin.x;
+              const my = 2 * arc.center.y - from.y - origin.y;
+              d += `A${sR} ${sR} 0 0 ${sweep} ${fmt(mx)} ${fmt(my)}`;
+              d += `A${sR} ${sR} 0 0 ${sweep} ${fmt(to.x - origin.x)} ${fmt(to.y - origin.y)}`;
+            } else {
+              // Arcs remain absolute, shift the absolute target endpoint
+              const largeArc = Math.abs(span) > Math.PI ? 1 : 0;
+              d += `A${sR} ${sR} 0 ${largeArc} ${sweep} ${fmt(to.x - origin.x)} ${fmt(to.y - origin.y)}`;
+            }
+            cx = to.x - origin.x;
+            cy = to.y - origin.y;
+          };
           let i = 1;
           while (i < pts.length) {
             const arc = arcMap.get(i - 1);
-
             if (arc && arc.endIndex < pts.length && arc.endIndex > i - 1) {
-              const r = arc.radius;
-              const endIdx = arc.endIndex;
-              const endPt = pts[endIdx];
-
-              let span = arc.sweepAngle;
-              if (span === undefined || span === null) {
-                  span = arc.endAngle - arc.startAngle;
-                if (arc.clockwise && span > 0) span -= 2 * Math.PI;
-                if (!arc.clockwise && span < 0) span += 2 * Math.PI;
-              }
-
-              const largeArc = Math.abs(span) > Math.PI ? 1 : 0;
-              const sweep = arc.clockwise ? 0 : 1;
-              const sR = fmt(r);
-
-              if (Math.abs(span) >= Math.PI * 1.99) {
-                // Shift absolute midpoint positions
-                const mx = (2 * arc.center.x - pts[i - 1].x) - origin.x;
-                const my = (2 * arc.center.y - pts[i - 1].y) - origin.y;
-                d += `A${sR} ${sR} 0 0 ${sweep} ${fmt(mx)} ${fmt(my)}`;
-                d += `A${sR} ${sR} 0 0 ${sweep} ${fmt(endPt.x - origin.x)} ${fmt(endPt.y - origin.y)}`;
-              } else {
-                // Arcs remain absolute, shift the absolute target endpoint
-                d += `A${sR} ${sR} 0 ${largeArc} ${sweep} ${fmt(endPt.x - origin.x)} ${fmt(endPt.y - origin.y)}`;
-              }
-
-              cx = endPt.x - origin.x;
-              cy = endPt.y - origin.y;
-              i = endIdx + 1;
+              appendArc(arc, pts[i - 1], pts[arc.endIndex]);
+              i = arc.endIndex + 1;
             } else {
               appendRelLine(pts[i].x, pts[i].y);
               i++;
             }
           }
-
-          if (prim.properties?.closed !== false && pts.length > 2) d += 'Z';
+          // A ring can close on an arc (startIndex last, endIndex 0); Z alone
+          // would cut it to its chord.
+          const closing = arcMap.get(pts.length - 1);
+          const closesOnArc = closing?.endIndex === 0;
+          if (closesOnArc) appendArc(closing, pts[pts.length - 1], pts[0]);
+          if (prim.properties?.closed !== false && (pts.length > 2 || closesOnArc)) d += 'Z';
           chunks.push(d);
         }
       }
       return chunks.length > 0 ? chunks.join(' ') : null;
     }
 
-    /**
-     * Appends raw <circle>
-     */
+    /** Appends raw <circle> */
     appendRawCircles(lines, primitives, indent, origin = { x: 0, y: 0 }) {
       const fmt = (n) => this.formatNumber(n, this.DECIMAL);
-
       for (const prim of primitives) {
         if (prim.type !== 'circle' || !prim.center || !prim.radius) continue;
         lines.push(`${indent}<circle cx="${fmt(prim.center.x - origin.x)}" cy="${fmt(prim.center.y - origin.y)}" r="${fmt(prim.radius)}"/>`);
       }
     }
 
-    /**
-     * Traces pre-transformed primitives into a Canvas path.
-     */
+    /** Traces pre-transformed primitives into a Canvas path. */
     traceTransformedPrimitives(ctx, primitives, mat, scaleX, scaleY) {
-      const det = TransformMath.det(mat);;
+      const det = TransformMath.det(mat);
       const scaleFactor = Math.sqrt(mat.a * mat.a + mat.b * mat.b);
       const rScale = Math.min(scaleX, scaleY);
-
       for (const prim of primitives) {
         if (prim.type === 'circle' && prim.center && prim.radius) {
           const c = TransformMath.applyToPoint(mat, prim.center);
           const rPx = prim.radius * scaleFactor * rScale;
-          const cx = c.x * scaleX;
-          const cy = c.y * scaleY;
-          ctx.moveTo(cx + rPx, cy);
-          ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
+          ctx.moveTo(c.x * scaleX + rPx, c.y * scaleY);
+          ctx.arc(c.x * scaleX, c.y * scaleY, rPx, 0, Math.PI * 2);
           continue;
         }
-
         if (!prim.contours || prim.contours.length === 0) continue;
-
         for (const contour of prim.contours) {
           const pts = contour.points;
           if (!pts || pts.length < 2) continue;
-
           const arcMap = this.buildArcMap(contour, prim.arcSegments);
-
+          // Angles come from the transformed end points, so mirrors and the
+          // Y-down projection hold.
+          const drawArc = (arc, from, to) => {
+            // Transform center and compute pixel-space values
+            const tc = TransformMath.applyToPoint(mat, arc.center);
+            const rPx = arc.radius * scaleFactor * rScale;
+            const tcx = tc.x * scaleX;
+            const tcy = tc.y * scaleY;
+            // Compute angles in transformed space from actual points
+            const tStart = TransformMath.applyToPoint(mat, from);
+            const tEnd = TransformMath.applyToPoint(mat, to);
+            const sa = Math.atan2(tStart.y * scaleY - tcy, tStart.x * scaleX - tcx);
+            const ea = Math.atan2(tEnd.y * scaleY - tcy, tEnd.x * scaleX - tcx);
+            // Baseline: CAM CW (true) -> Canvas CW (false). CAM CCW (false) -> Canvas CCW (true).
+            let ccw = !arc.clockwise;
+            // Only flip the winding if the user explicitly mirrored the geometry
+            // (A standard Y-down projection has det < 0. A mirrored one has det > 0)
+            if (det > 0) ccw = !ccw;
+            // Use sweepAngle if available (avoids wrap-around ballooning)
+            const span = GeometryTessellation.sweepOf(arc);
+            if (Math.abs(span) >= Math.PI * 1.99) ctx.arc(tcx, tcy, rPx, sa, sa + 2 * Math.PI, ccw);
+            else ctx.arc(tcx, tcy, rPx, sa, ea, ccw);
+          };
           const p0 = TransformMath.applyToPoint(mat, pts[0]);
           ctx.moveTo(p0.x * scaleX, p0.y * scaleY);
-
           let i = 1;
           while (i < pts.length) {
             const arc = arcMap.get(i - 1);
-
             if (arc && arc.endIndex < pts.length && arc.endIndex > i - 1) {
-              // Transform center and compute pixel-space values
-              const tc = TransformMath.applyToPoint(mat, arc.center);
-              const rPx = arc.radius * scaleFactor * rScale;
-              const tcx = tc.x * scaleX;
-              const tcy = tc.y * scaleY;
-
-              // Compute angles in transformed space from actual points
-              const tStart = TransformMath.applyToPoint(mat, pts[i - 1]);
-              const tEnd = TransformMath.applyToPoint(mat, pts[arc.endIndex]);
-              const sa = Math.atan2(tStart.y * scaleY - tcy, tStart.x * scaleX - tcx);
-              const ea = Math.atan2(tEnd.y * scaleY - tcy, tEnd.x * scaleX - tcx);
-
-              // Canvas arc: counterclockwise param
-              // Baseline: CAM CW (true) -> Canvas CW (false). CAM CCW (false) -> Canvas CCW (true).
-              let ccw = !arc.clockwise;
-
-              // Only flip the winding if the user explicitly mirrored the geometry
-              // (A standard Y-down projection has det < 0. A mirrored one has det > 0)
-              if (det > 0) ccw = !ccw;
-
-              // Use sweepAngle if available (avoids wrap-around ballooning)
-              let span = arc.sweepAngle;
-              if (span === undefined || span === null) {
-                span = arc.endAngle - arc.startAngle;
-                if (arc.clockwise && span > 0) span -= 2 * Math.PI;
-                if (!arc.clockwise && span < 0) span += 2 * Math.PI;
-              }
-
-              // Full circle check based on angular span
-              if (Math.abs(span) >= Math.PI * 1.99) {
-                ctx.arc(tcx, tcy, rPx, sa, sa + 2 * Math.PI, ccw);
-              } else {
-                ctx.arc(tcx, tcy, rPx, sa, ea, ccw);
-              }
-
+              drawArc(arc, pts[i - 1], pts[arc.endIndex]);
               i = arc.endIndex + 1;
             } else {
               const pt = TransformMath.applyToPoint(mat, pts[i]);
@@ -930,10 +890,12 @@
               i++;
             }
           }
-
-          if (prim.properties?.closed !== false && pts.length > 2) {
-            ctx.closePath();
-          }
+          // A ring can close on an arc (startIndex last, endIndex 0);
+          // closePath alone would cut it to its chord.
+          const closing = arcMap.get(pts.length - 1);
+          const closesOnArc = closing?.endIndex === 0;
+          if (closesOnArc) drawArc(closing, pts[pts.length - 1], pts[0]);
+          if (prim.properties?.closed !== false && (pts.length > 2 || closesOnArc)) ctx.closePath();
         }
       }
     }
@@ -1040,11 +1002,7 @@
           }
 
           if (!newPrimitivesByPass.has(targetKey)) newPrimitivesByPass.set(targetKey, []);
-          newPrimitivesByPass.get(targetKey).push(this.createLinePrimitive(worldP0, worldP1, {
-            isHatch: true, isFused: true,
-            fusedCount: merge.sources.length,
-            angle: ref.angle, closed: false
-          }));
+          newPrimitivesByPass.get(targetKey).push(this.createLinePrimitive(worldP0, worldP1, {isHatch: true, isFused: true, angle: ref.angle, closed: false}));
         }
       }
 
@@ -1266,9 +1224,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[GraphicsExporter] ${message}`, data)
-          : console.log(`[GraphicsExporter] ${message}`);
+      DebugLog.log('GraphicsExporter', message, data);
     }
   }
 

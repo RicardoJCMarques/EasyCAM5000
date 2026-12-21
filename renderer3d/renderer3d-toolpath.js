@@ -8,7 +8,6 @@
  *               - cuts:   per-vertex color, depth gradient shallow→deep
  *              walkPlans() is exported standalone - the future simulator
  *              module reuses it to time-parameterize the same motion.
- *
  *              NOTE: LineBasicMaterial renders 1px lines regardless of
  *              linewidth (WebGL/WebGPU limitation). Good enough for the
  *              preview draft; upgrade to Line2 fat lines when polish
@@ -23,46 +22,22 @@
 
 import * as THREE from 'three/webgpu';
 
-const ARC_SAGITTA = window.CAMConfig.defaults.rendering.preview3D.arcSagitta;
-const MIN_ARC_SEGS_PER_TURN = 48;
-const MAX_ARC_SEGS = 2048;
-
-/**
- * Segment count for an arc, bounded by max deviation from the true curve
- * (sagitta). Baked geometry cannot re-flatten on zoom the way ctx.arc() does,
- * so the bound has to be a visual-error bound.
- * Chord LENGTH is not an error bound and must never lower the count: it used
- * to, through a Math.min of the two, and on a small radius it won - a 0.5mm
- * circle came out at 8 segments (an octagon) while a 90° arc of the same
- * radius, floored at the same 8, looked perfectly round.
- * The floor is per TURN for the same reason: a flat minimum over any sweep
- * flatters small arcs and starves whole circles.
- * @param {number} radius mm
- * @param {number} sweep signed radians
- */
-export function arcSegmentCount(radius, sweep) {
-  const s = Math.abs(sweep);
-  const floor = Math.max(2, Math.ceil(MIN_ARC_SEGS_PER_TURN * s / (2 * Math.PI)));
-  if (!(radius > 0 && s > 0)) return floor;
-  const ratio = Math.max(-1, Math.min(1, 1 - ARC_SAGITTA / radius));
-  const maxStep = 2 * Math.acos(ratio);
-  const bySagitta = maxStep > 1e-9 ? Math.ceil(s / maxStep) : MAX_ARC_SEGS;
-  return Math.min(MAX_ARC_SEGS, Math.max(floor, bySagitta));
-}
-
 /**
  * Walks plans/commands, resolving null coordinates against the running
  * position, and emits segments via callback:
- *  emit(x1,y1,z1, x2,y2,z2, kind, feed, aDeg, axisKind)
+ *  emit(x1,y1,z1, x2,y2,z2, kind, feed, aDeg, axisKind, depth1, depth2)
  *   kind: 'rapid' | 'cut'
- *   aDeg/axisKind: [INDEXED] the wrap this segment was drawn under (null
- *    when not indexed). Emitted coordinates are in the PART-FIXED frame,
- *    so anything drawn ALONGSIDE the path - the simulator's tool marker
- *    above all - has to carry the same R(-A) or it points into the side
- *    of the part on every face but the first.
- *   feed: mm/min from the command (undefined for rapids - caller
- *         substitutes the machine rapid rate; the simulator does).
- * Returns { minZ, maxZ } across cut segments (for color mapping).
+ *   depth1/depth2: the ends' Z in the plan's own frame - below the blank's
+ *   surface for a wrapped plan, below the face for an indexed one - which
+ *   the depth colours follow, whatever frame the segment is drawn in.
+ *  aDeg/axisKind: [INDEXED] the wrap this segment was drawn under (null
+ *   when not indexed). Emitted coordinates are in the PART-FIXED frame,
+ *   so anything drawn ALONGSIDE the path - the simulator's tool marker
+ *   above all - has to carry the same R(-A) or it points into the side
+ *   of the part on every face but the first.
+ *  feed: mm/min from the command (undefined for rapids - caller
+ *   substitutes the machine rapid rate; the simulator does).
+ * Returns { minZ, maxZ } of the cut segments' depths (for color mapping).
  * Known simplifications: DWELL contributes no time/motion here (the
  * simulator notes it), peck sub-moves render as one down-up reach.
  */
@@ -79,9 +54,10 @@ export function walkPlans(plans, emit) {
   // For the preview only, rigidly rotate each face's motion about the
   // rotary-axis line at Z = -apothem (apothem below the face top) by its
   // accumulated angle, so all faces land on the one physical blank.
-  // Latched on first sight, never cleared (one operation per batch).
-  // +A verbatim: if the preview mirrors the machine, fix the ONE angle in
-  // the handler's buildFaceSliceOptions, never here.
+  // Re-read per operation: an operation's plans open with its init plan,
+  // where the frame starts afresh. +A verbatim: if the preview mirrors
+  // the machine, fix the ONE angle in the handler's buildFaceSliceOptions,
+  // never here.
   let curA = 0, wrapAxis = null, apothem = 0;
   // [ROTARY] Continuous 4th-axis wrap. Developed plans carry
   // x = axial, y = θ·refRadius, z = R - refRadius, and the machine
@@ -93,8 +69,7 @@ export function walkPlans(plans, emit) {
   // Axis line at Z = -refRadius (blank top tangent to Z0) and cross
   // offset axisB, matching GeometryLayer3D's developed block exactly.
   let devR = 0, devSwap = false;
-  // Call-local, not module-level: walkPlans is shared by ToolpathLayer3D
-  // and Simulator3D and two concurrent walks would alias one scratch.
+  // Call-local, not module-level: two concurrent walks would alias one scratch.
   // a and b are live at the same time inside seg(), so it takes two.
   const _wpA = { x: 0, y: 0, z: 0 };
   const _wpB = { x: 0, y: 0, z: 0 };
@@ -115,11 +90,7 @@ export function walkPlans(plans, emit) {
     // with R_axis(+θk) and the A word is +θk, so R_axis(-A)=R_axis(-θk)
     // rotates it back onto the physical part: screen == G-code. Using
     // +A here inverts every face at 3+ counts (correct only at 0/180).
-    // FOUR COUPLED SIGN SITES - flip together or not at all:
-    // 1. ShapeIndexedHandler.buildFaceSliceOptions rotAboutAxis(+θk)
-    // 2. this wrapPt R(-A)
-    // 3. GeometryLayer3D's [INDEXED] block (renderer3d-geometry.js) R(-A)
-    // 4. Simulator3D.setTime (renderer3d-simulator.js) marker rotation R(-A) // REMINDER - Simulator3D isn't implemented yet
+    // A sign site: ToolpathWalker's header lists every site that flips with this one
     // NO early-out on curA === 0: face 0 still lifts z by the apothem.
     const th = -curA * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
     const dz = z + apothem;
@@ -150,13 +121,12 @@ export function walkPlans(plans, emit) {
       pos.z = z;
       return;
     }
-    emit(a.x, a.y, a.z, b.x, b.y, b.z, kind, feed, wrapAxis ? curA : null, wrapAxis);
+    emit(a.x, a.y, a.z, b.x, b.y, b.z, kind, feed, wrapAxis ? curA : null, wrapAxis, pos.z, z);
     if (kind === 'cut') {
-      // colour maps on DISPLAY Z
-      if (b.z < minZ) minZ = b.z;
-      if (a.z < minZ) minZ = a.z;
-      if (b.z > maxZ) maxZ = b.z;
-      if (a.z > maxZ) maxZ = a.z;
+      if (z < minZ) minZ = z;
+      if (pos.z < minZ) minZ = pos.z;
+      if (z > maxZ) maxZ = z;
+      if (pos.z > maxZ) maxZ = pos.z;
     }
     pos.x = x;
     pos.y = y;
@@ -165,17 +135,25 @@ export function walkPlans(plans, emit) {
 
   for (const plan of (plans || [])) {
     const m = plan.metadata;
-    // Wrap frame: last-wins, re-read from every indexed plan that carries
-    // one. Safe because executePipeline runs one operation per batch, so
-    // every plan in `plans` shares a frame; index-link plans are stamped
-    // to match in insertIndexMoves so the very first A rapid wraps too.
+    // render3D passes every visible radial operation, each opening with
+    // its init plan
+    if (plan.operationId === 'init') {
+      curA = 0;
+      wrapAxis = null;
+      apothem = 0;
+      devR = 0;
+      devSwap = false;
+    }
+    // Wrap frame: last-wins within the operation, re-read from every indexed
+    // plan that carries one; index-link plans are stamped to match in
+    // insertIndexMoves so the very first A rapid wraps too.
     if (m && m.indexedApothem != null) {
       apothem = m.indexedApothem;
       wrapAxis = (m.rotaryAxisKind === 'y') ? 'y' : 'x';
     }
-    // Developed frame, re-read per plan for the same reason. Cleared
-    // when a plan is NOT developed so a converted batch (export path,
-    // where MachineProcessor already un-wrapped to X/A/Z) draws raw.
+    // Developed frame, re-read per plan. Cleared when a plan is NOT developed
+    // so a converted batch (export path, where MachineProcessor already
+    // un-wrapped to X/A/Z) draws raw.
     if (m && m.developedSpace === true && m.refRadius > 0) {
       devR = m.refRadius;
       devSwap = m.rotaryAxisKind === 'y';
@@ -223,7 +201,7 @@ export function walkPlans(plans, emit) {
           if (Math.hypot(tx - sx, ty - sy) < 1e-6 && Math.abs(sweep) < 1e-6) {
             sweep = (cmd.type === 'ARC_CW') ? -2 * Math.PI : 2 * Math.PI;
           }
-          const steps = Math.max(2, arcSegmentCount(radius, sweep));
+          const steps = Math.max(2, window.GeometryTessellation.arcSteps(radius, sweep));
           for (let s = 1; s <= steps; s++) {
             const a = a0 + (sweep * s) / steps;
             const zi = sz + ((tz - sz) * s) / steps;
@@ -257,10 +235,16 @@ export class ToolpathLayer3D {
     this.clear();
     const rapidPos = [];
     const cutPos = [];
-    const range = walkPlans(plans, (x1, y1, z1, x2, y2, z2, kind) => {
-      const target = (kind === 'rapid') ? rapidPos : cutPos;
-      target.push(x1, y1, z1, x2, y2, z2);
-    });
+    const cutDepth = [];
+    const take = (x1, y1, z1, x2, y2, z2, kind, feed, aDeg, axisKind, depth1, depth2) => {
+      if (kind === 'rapid') {
+        rapidPos.push(x1, y1, z1, x2, y2, z2);
+        return;
+      }
+      cutPos.push(x1, y1, z1, x2, y2, z2);
+      cutDepth.push(depth1, depth2);
+    };
+    const range = walkPlans(plans, take);
     this.depthRange = range;
 
     // Rapids: dim single-color segments
@@ -288,12 +272,12 @@ export class ToolpathLayer3D {
       const span = Math.max(1e-6, range.maxZ - range.minZ);
       const colors = new Float32Array(cutPos.length);
       const c = new THREE.Color();
-      for (let i = 0; i < cutPos.length; i += 3) {
-        const t = (range.maxZ - cutPos[i + 2]) / span;
+      for (let v = 0; v < cutDepth.length; v++) {
+        const t = (range.maxZ - cutDepth[v]) / span;
         c.copy(shallow).lerp(deep, Math.min(1, Math.max(0, t)));
-        colors[i] = c.r;
-        colors[i + 1] = c.g;
-        colors[i + 2] = c.b;
+        colors[v * 3] = c.r;
+        colors[v * 3 + 1] = c.g;
+        colors[v * 3 + 2] = c.b;
       }
       g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
       const m = new THREE.LineBasicMaterial({

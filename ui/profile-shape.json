@@ -11,7 +11,6 @@
     "app": "EasyShape5000",
     "version": "1.2"
   },
-  "clipper2scale": 1000,
   "chains": {
     "2.5d": {
       "stages": ["geometry", "strategy", "machine", "output"],
@@ -114,6 +113,7 @@
     }
   },
   "ui": {
+    "layers3d": ["toolpaths", "stock", "workholding", "geometry", "transformCue"],
     "exportOrder": ["drill"],
     "categories": [
       "post",
@@ -141,7 +141,16 @@
       "offsets": { "icon": "icon-stage-offsets" },
       "preview": { "icon": "icon-stage-preview" },
       "toolpath": { "icon": "icon-stage-toolpath" }
-    }
+    },
+    "shortcuts": [
+      { "combo": "1", "action": "activateOpType", "args": ["profile"] },
+      { "combo": "2", "action": "activateOpType", "args": ["pocket"] },
+      { "combo": "3", "action": "activateOpType", "args": ["drill"] },
+      { "combo": "4", "action": "activateOpType", "args": ["engrave"] },
+      { "combo": "5", "action": "activateOpType", "args": ["vcarve"] },
+      { "combo": "6", "action": "activateOpType", "args": ["relief"] },
+      { "combo": "7", "action": "activateOpType", "args": ["rotary"] }
+    ]
   },
   "machineParameters": {
     "machine.stock.width": { "default": 600 },
@@ -192,6 +201,14 @@
       "min": 0.01,
       "max": 25.4,
       "step": 0.001
+    },
+    "drillPointComp": {
+      "type": "checkbox",
+      "stage": "geometry",
+      "category": "tool",
+      "operationTypes": "drill",
+      "default": false,
+      "conditional": "!drillMultiTool"
     },
     "_comment_profile_geo": "═══ PROFILE GEOMETRY ═══",
     "detectNesting": {
@@ -934,10 +951,7 @@
       "operationTypes": "rotary",
       "conditional": "rotaryKinematics:radial && rotaryMode:roughing,both",
       "default": "x",
-      "options": [
-        { "value": "x" },
-        { "value": "y" }
-      ]
+      "options": [{ "value": "x" }, { "value": "y", "requiresCapability": "rotary.continuous" }]
     },
     "rotaryFinishPattern": {
       "type": "select",
@@ -947,9 +961,9 @@
       "conditional": "rotaryKinematics:radial && rotaryMode:finishing,both",
       "default": "spiral",
       "options": [
-        { "value": "spiral" },
+        { "value": "spiral", "requiresCapability": "rotary.continuous" },
         { "value": "along" },
-        { "value": "around" }
+        { "value": "around", "requiresCapability": "rotary.continuous" }
       ]
     },
     "indexedRasterAxis": {

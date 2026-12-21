@@ -284,15 +284,7 @@
       }
 
       // Idle line
-      if (this.ui.core.store.operations.some(op => op.primitives?.length > 0)) {
-      const stats = this.ui.core.store.getStats();
-      this.statusTextEl.textContent = i18n.t('status.readyStats', {
-        operations: {key: 'status.operationCount', values: {count: stats.operations}},
-        primitives: {key: 'status.primitiveCount', values: {count: stats.totalPrimitives}}
-      });
-      } else {
-        this.statusTextEl.textContent = i18n.t('status.ready');
-      }
+      this.statusTextEl.textContent = i18n.format(this.ui.idleStatus());
       this.statusTextEl.className = 'status-text';
       this.currentStatus = null;
     }

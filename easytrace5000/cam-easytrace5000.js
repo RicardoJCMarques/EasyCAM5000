@@ -193,16 +193,18 @@
       if (document.activeElement === document.getElementById('preview-canvas')) { this.returnFocusToTree(); return; }
       if (this.ui.navTreePanel.selectedNode) {
         this.ui.navTreePanel.selectedNode = null;
-        document.querySelectorAll('.file-node-content.selected, .geometry-node.selected').forEach(el => el.classList.remove('selected'));
+        document.querySelectorAll('.file-node-content.selected, .geometry-node.selected').forEach(el => {
+          el.classList.remove('selected');
+        });
+        document.querySelectorAll('#operations-tree [aria-selected="true"]').forEach(el => {
+          el.setAttribute('aria-selected', 'false');
+        });
         this.ui.traceOperationPanel.clearProperties();
+        const container = document.getElementById('property-form');
+        if (container) container.innerHTML = `<div class="property-empty">${i18n.html('panels.inspector.empty')}</div>`;
+        const titleEl = document.getElementById('inspector-title');
+        if (titleEl) titleEl.textContent = i18n.t('panels.inspector.title');
       }
-    }
-
-    onBindEvents() {
-      document.getElementById('toolbar-add-files')?.addEventListener('click', () => {
-        this.modalManager.showModal('quickstart');
-        this.closeDropdown();
-      });
     }
 
     onFinalize() {
@@ -440,12 +442,15 @@
       return 'quickstart';
     }
 
-    getQuickstartOpTypes() {
-      return [...this.registry.tabTypes().filter(t => t !== 'stencil'), 'unassigned'];
+    modalTable() {
+      return {
+        ...super.modalTable(),
+        laserConfig: { id: 'laser-config-modal', view: LaserConfigView, onDismiss: 'quickstart' }
+      };
     }
 
-    getTreeFocusSelector() {
-      return '#operations-tree [tabindex="0"]';
+    focusFallback() {
+      return document.querySelector('#operations-tree [tabindex="0"]');
     }
   }
 
@@ -456,10 +461,10 @@
   let ctrl = null;
 
   async function startTraceApp() {
-    if (ctrl) { console.warn('Application already initialized'); return; }
+    if (ctrl) return ctrl;
     ctrl = new EasyTraceController();
     await ctrl.initialize();
-    return true;
+    return ctrl;
   }
 
   window.startTraceApp = startTraceApp;

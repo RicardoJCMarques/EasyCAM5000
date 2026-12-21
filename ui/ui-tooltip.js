@@ -52,6 +52,7 @@
       // such help is for controls that live as long as the page.
       this.liveDescriptions = [];
       window.addEventListener('localechange', () => {
+        this.liveDescriptions = this.liveDescriptions.filter(({ help }) => help.isConnected);
         for (const { help, content } of this.liveDescriptions) help.textContent = content().text;
       });
     }

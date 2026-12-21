@@ -445,6 +445,11 @@
   color: var(--color-pipeline-laser);
 }
 
+.mode-3d .icon-cnc-3d {
+  display: block;
+  color: var(--color-pipeline-3d);
+}
+
 /* Hide the opposite icon in each mode */
 .mode-cnc .icon-laser {
   display: none;
@@ -1113,31 +1118,14 @@
   flex-shrink: 0;
 }
 
-/* Drag handles: hidden by default, shown only when ordering matters (single-file mode) */
-/* Fixed slot, always occupied: the handle only ever changes visibility, so
-   toggling single-file mode or locking a row cannot reflow the list. */
-.operation-order .drag-handle {
-  flex: 0 0 1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  visibility: hidden;
-}
-
 .operation-order .file-node-content {
   display: flex;
   align-items: center;
 }
 
-.operation-order.is-orderable .drag-handle {
-  visibility: visible;
+/* Rows drag only where order matters, and a locked row (stencil) never. */
+.operation-order.is-orderable .file-node-content:not([data-locked="true"]) {
   cursor: grab;
-}
-
-/* Locked items never show drag handle regardless of orderable state */
-.operation-order .file-node-content[data-locked="true"] .drag-handle {
-  visibility: hidden;
-  cursor: default;
 }
 
 .operation-order:not(.is-orderable) .file-node-content {
@@ -1155,13 +1143,12 @@
 }
 
 /* Contextual Disabled State for Export Blocks */
-/* Applied by updateExportBlocksVisibility() when pipeline-specific ops are unchecked */
 .modal--exporter .is-disabled {
   opacity: 0.4;
   pointer-events: none;
 }
 
-/* Hidden state - applied by showExportManagerHandler() based on job contents */
+/* Hidden state - applied by ExportManagerView() based on job contents */
 .modal--exporter .is-hidden {
   display: none !important;
 }

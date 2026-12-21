@@ -16,8 +16,6 @@
 !function () {
   "use strict";
 
-  const D = window.CAMConfig.defaults;
-
   class InputRenderer {
     /**
      * @param {ParameterStore} store - the value and schema owner.
@@ -254,7 +252,7 @@
             // Numbers keep the coordinate grid's decimals (0.001 mm),
             // the resolution geometry and G-code work at.
             if (val !== null) {
-              const rounded = +val.toFixed(D.geometry.decimals.coordinates);
+              const rounded = +val.toFixed(window.CAMConfig.defaults.geometry.decimals.coordinates);
               if (rounded !== val) inputEl.value = rounded;
               val = rounded;
             }
@@ -283,7 +281,7 @@
         opt.value = tool.id;
         const name = ToolLibrary.label(tool);
         opt.textContent = ToolLibrary.isTapered(tool)
-          ? i18n.t('form.toolOptionTapered', {name, diameter: toolLibrary.getToolSizes(tool.id).effective})
+          ? i18n.t('form.toolOptionTapered', {name, diameter: ToolProfile.sizes(tool).effective})
           : i18n.format(name);
         if (tool.id === selectedId) opt.selected = true;
         select.appendChild(opt);
@@ -291,10 +289,10 @@
     }
 
     /**
-     * Renders a schema into one or more panels. `hosts` maps a category to
-     * its container; anything without an entry goes to `hosts.default`.
-     * A category with a panel of its own is already titled by that panel, so
-     * the section heading is only drawn in the fallback host.
+     * Renders a schema into one or more panels. `hosts` maps a category to its container;
+     * anything without an entry goes to `hosts.default`, or is left out when there is none. A
+     * category with a panel of its own is already titled by that panel, so the section heading is
+     * only drawn in the fallback host.
      */
     renderSettingsForm(hosts, schema, opts = {}) {
       const { sources = {}, lockedBy = () => null, categoryTitle = (c) => c, onChange = null } = opts;
@@ -305,6 +303,8 @@
       const values = {};
       for (const [path, def] of Object.entries(schema)) {
         if (!def) continue; // profile removed it
+        // A category with no host, and no default to take it, is left out
+        if (!hosts[def.category || 'general'] && !fallback) continue;
         const segments = path.split('.');
         const name = segments[segments.length - 1];
         // No `type` means the entry exists to seed a value the engine
@@ -342,7 +342,9 @@
               // cascade then re-applies class, owner and capability
               // visibility on top.
               values[path] = v;
-              for (const host of panels) this.applyConditionals(host, values);
+              for (const host of panels) {
+                this.applyConditionals(host, values);
+              }
               onChange?.(n, v, param);
             }
           });
@@ -437,7 +439,6 @@
      * Fields disappear for three unrelated reasons - a data-conditional,
      * a machine-class group toggle, a processor group toggle - and none of
      * them knows about the others, so the check runs on the result.
-     *
      * Sections with no .property-field at all (output block, drill card,
      * static info panels) are left alone: they carry their own content.
      */
@@ -462,9 +463,6 @@
      * unsupported value in state and be restored on the next reload.
      * A capability with no gate entry stays enabled.
      */
-    // TODO(option-gates) - gates are computed only in BaseAppUI.refreshMachineSettings;
-    // a path that changes settings without it (possibly a post restored from storage)
-    // leaves a form with stale gates. Compute them where settings change.
     applyOptionGates(container, gates) {
       if (!gates) return;
       container.querySelectorAll('option[data-requires]').forEach(opt => {
@@ -475,7 +473,6 @@
         opt.title = blocked ? i18n.format(gate.reason) : '';
         opt.textContent = blocked ? i18n.t('form.incompatible', {label: opt.dataset.label}) : opt.dataset.label;
       });
-
       container.querySelectorAll('select').forEach(select => {
         if (!select.querySelector('option[data-requires]')) return;
         const current = select.selectedOptions[0];
@@ -514,10 +511,7 @@
     }
 
     debug(message, data = null) {
-      if (D.debug.enabled) {
-        if (data !== null) console.log(`[InputRenderer] ${message}`, data);
-        else console.log(`[InputRenderer] ${message}`);
-      }
+      DebugLog.log('InputRenderer', message, data);
     }
   }
 

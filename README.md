@@ -8,7 +8,7 @@
 
 A suite of CAM tools that run entirely in your browser. No installation, no accounts, no cloud processing - your files never leave your machine.
 
-Both apps sit on shared foundations: analytic file parsing, a Clipper2/WASM geometry pipeline that reconstructs almost lossless arcs after boolean operations, three-stage toolpath planning with G2/G3, plus ten post-processors and counting. Each app wraps that engine in a UI and an operation set built for specialized workflows.
+Every app shares one engine: analytic file parsing, a Clipper2/WASM geometry pipeline that keeps true arcs through boolean operations, toolpath planning with G2/G3 output, and ten post-processors.
 
 ---
 
@@ -19,7 +19,7 @@ Both apps sit on shared foundations: analytic file parsing, a Clipper2/WASM geom
 Turns Gerber, Excellon and SVG into G-code for isolation milling, or into precision SVG/PNG for laser and vinyl work. Meant as an alternative to FlatCAM.
 
 <div align="center">
-  <img src="./images/EasyTrace5000_workspace.webp" width="830" height="467" alt="EasyTrace5000 workspace screenshot">
+  <img src="./images/EasyTrace5000.webp" width="830" height="467" alt="EasyTrace5000 workspace screenshot">
 </div>
 
 **[Open EasyTrace5000](https://cam.eltryus.design/easytrace5000/)** · [Documentation](https://cam.eltryus.design/easytrace5000/doc/) · [Repository README](./easytrace5000/README.md)
@@ -28,15 +28,27 @@ Isolation routing · copper clearing · drilling · board cutout with tabs · so
 
 ### EasyShape5000 - CNC routing
 
-General routing from vector and mesh sources, from flat SVG cutting through 3D surfacing and 4th-axis work. Planned as a replacement for Easel, it now offers more operational choices and better quality toolpaths (thanks to analytic G2/G3 arcs).
+General routing from vector and mesh sources, from flat SVG cutting through 3D surfacing and 4th-axis work. Planned as a replacement for Easel, it now offers more operations and better toolpaths thanks to analytic G2/G3 arcs.
 
 <div align="center">
-  <img src="./images/EasyShape5000_workspace.webp" width="830" height="467" alt="EasyShape5000 workspace screenshot">
+  <img src="./images/EasyShape5000.webp" width="830" height="467" alt="EasyShape5000 workspace screenshot">
 </div>
 
 **[Open EasyShape5000](https://cam.eltryus.design/easyshape5000/)** · [Documentation](https://cam.eltryus.design/easyshape5000/doc/) · [Repository README](./easyshape5000/README.md)
 
 Profile · pocket · drilling · engraving · v-carve · 3D relief · rotary (continuous radial and indexed 3+1), with a 3D toolpath preview.
+
+### EasyView5000 - G-code viewer
+
+Plays a G-code program from any CAM back the way a control runs it: every move in 3D, timed with the machine's acceleration, with the material each tool removes. Programs from the two CAM apps carry their tools and stock, so they open ready to simulate.
+
+<div align="center">
+  <img src="./images/EasyView5000.webp" width="830" height="467" alt="EasyShape5000 workspace screenshot">
+</div>
+
+**[Open EasyView5000](https://cam.eltryus.design/easyview5000/)** · [Repository README](./easyview5000/README.md)
+
+Arcs, canned cycles and work offsets · 4th-axis programs · program lines in step with playback · stock removal on a block or rotary blank (beta).
 
 ### Which one do I need?
 
@@ -50,17 +62,20 @@ Profile · pocket · drilling · engraving · v-carve · 3D relief · rotary (co
 | **3D operations** | no | V-carve, relief, rotary |
 | **Output** | G-code, plus SVG/PNG | G-code |
 
+EasyView5000 plays generic G-code from any CAM, but can load tool parameters from EasyCAM5000 apps's verbose comments.
+
 ---
 
 ## The shared engine
 
 * **Parsing** - Gerber (RS-274X), Excellon, SVG (full path spec including arcs and Béziers), STL (binary and ASCII).
-* **Geometry** - [Clipper2](https://github.com/AngusJohnson/Clipper2) via [WebAssembly](https://github.com/ErikSom/Clipper2-WASM) for booleans, with arc reconstruction so exported arcs use G2/G3 arcs instead of tessellated polylines.
+* **Geometry** - [Clipper2](https://github.com/AngusJohnson/Clipper2) via [WebAssembly](https://github.com/ErikSom/Clipper2-WASM) for booleans, with arc reconstruction, so curves leave as G2/G3 arcs instead of tessellated polylines.
 * **Toolpaths** - translate geometry to motion, optimize (staydown clustering, nearest-neighbour ordering, collinear simplification), then inject machine specifics: rapids, plunges or helical entries, holding tabs, rotary routes.
 * **Rendering** - a custom 2D canvas renderer with batching, level-of-detail and viewport culling, plus a three.js 3D preview for toolpaths and stock. With simulation to come soon™.
 * **Frontend** - vanilla JavaScript (ES6+), HTML5, CSS3. No framework, and no build step required for development or local deployment.
-* **Languages** - English, German, Spanish, French and Portuguese; a key a pack lacks shows in English. G-code comments are always English, folded to plain ASCII; SVG comments follow the interface language. Packs and how to add/review one: [language/README.md](./language/README.md).
-* **Custom files** - themes, language packs, post-processor setups, laser profiles and tool libraries, added by dropping a JSON "kind" file onto either app. Each file is verified and takes effect on success; only one of each kind is stored, so a new one replaces the last. A custom setup, laser profile or tool library in use can be removed from the welcome screen: [core/CUSTOM.md](./core/CUSTOM.md).
+* **Languages** - English, German, Spanish, French, Portuguese and Arabic; a key a pack lacks shows in English. G-code comments are always English, folded to plain ASCII. Adding or reviewing a pack: [language/README.md](./language/README.md).
+* **Custom files** - drop a JSON "kind" file onto an app to add a theme, language pack, post-processor setup, laser profile or tool library (EasyView5000 takes themes and language packs). Each is checked before it takes effect, and one of each kind is kept: [core/CUSTOM.md](./core/CUSTOM.md).
+* **Accessibility** - the CAM apps work from the keyboard alone and with screen readers. Shortcuts and WCAG 2.1 status: [EasyTrace5000](https://cam.eltryus.design/easytrace5000/doc/accessibility) · [EasyShape5000](https://cam.eltryus.design/easyshape5000/doc/accessibility).
 
 ### File support
 
@@ -68,18 +83,13 @@ Profile · pocket · drilling · engraving · v-carve · 3D relief · rotary (co
 |---|---|---|
 | Gerber | `.gbr` `.ger` `.gtl` `.gbl` `.gbx` `.gts` `.gbs` `.gtp` `.gbp` `.gko` `.gml` `.gm1` | EasyTrace5000 |
 | Excellon | `.drl` `.xln` `.txt` `.tap` `.drill` `.exc` | EasyTrace5000 |
-| SVG | `.svg` | both |
+| SVG | `.svg` | EasyTrace5000, EasyShape5000 |
 | STL | `.stl` (binary and ASCII) | EasyShape5000 |
-
-Developed and tested against **KiCad** and **EasyEDA** output.
-
-Exporting Gerber with Protel extensions lets drag-and-drop auto-assign files to the right operation.
-
-Bézier curves are parsed analytically but interpolated to line segments before offsetting - analytic Bézier offsetting is not supported yet.
+| G-code | `.nc` `.ngc` `.gcode` `.gc` `.g` `.tap` `.cnc` `.iso` `.eia` `.mpt` `.din` | EasyView5000 |
 
 ### Post-processors
 
-Having access to a limited number of machines/controllers/setups means the project depends on community feedback about what works or doesn't for most hardware/setup combinations. While the geometry system has been tested thoroughly, the recent additions of tool-changing and 4th-axis logic mean a lot more variables have been added which haven't been fully tested in all possible controller configurations, so proceed with some caution and report any unexpected behaviour.
+With only a few machines to test on, the posts rely on community reports. The geometry is well tested; tool changes and 4th-axis output haven't run on every controller yet, so check the first program a post writes for your machine and report anything unexpected.
 
 | Post | Tool change | 4th axis | state |
 |---|---|---|---|
@@ -91,74 +101,53 @@ Having access to a limited number of machines/controllers/setups means the proje
 | Mach3 | yes | a-word / repl. | experimental |
 | LinuxCNC | yes | a-word / repl. | (less) experimental |
 | Marlin | no | replacement | experimental |
+| g2core | - | - | very experimental |
+| tinyg | - | - | very experimental |
 | Fanuc | yes | a-word / repl. | radioactive |
 | WinPC-NC | yes | a-word / repl. | radioactive |
 
-Post-processors are split into a machine setup JSON which is then governed by one of a few logic families, so individual machine configs need no code: [export/processors/README.md](./export/processors/README.md). Laser programs have the same in laser profiles: [export/profiles/README.md](./export/profiles/README.md).
-
----
-
-## Documentation
-
-Full walkthroughs, every operation and every parameter live on the site:
-
-* [EasyTrace5000 docs](https://cam.eltryus.design/easytrace5000/doc/) - [CNC](https://cam.eltryus.design/easytrace5000/doc/cnc) · [Laser](https://cam.eltryus.design/easytrace5000/doc/laser) · [Operations](https://cam.eltryus.design/easytrace5000/doc/operations) · [Parameters](https://cam.eltryus.design/easytrace5000/doc/parameters)
-* [EasyShape5000 docs](https://cam.eltryus.design/easyshape5000/doc/) - [Workflow](https://cam.eltryus.design/easyshape5000/doc/guide) · [Operations](https://cam.eltryus.design/easyshape5000/doc/operations) · [Parameters](https://cam.eltryus.design/easyshape5000/doc/parameters)
-
-### Accessibility
-
-Both apps support keyboard-only navigation and screen readers. Each accessibility guide lists every shortcut and the current WCAG 2.1 status: [EasyTrace5000](https://cam.eltryus.design/easytrace5000/doc/accessibility) (source: [`easytrace5000/doc/ACCESSIBILITY.md`](./easytrace5000/doc/ACCESSIBILITY.md)) · [EasyShape5000](https://cam.eltryus.design/easyshape5000/doc/accessibility) (source: [`easyshape5000/doc/ACCESSIBILITY.md`](./easyshape5000/doc/ACCESSIBILITY.md)).
+Each post is a machine setup JSON run by one of a few logic families, so a machine needs no code: [export/processors/README.md](./export/processors/README.md). Laser programs have the same in laser profiles: [export/profiles/README.md](./export/profiles/README.md).
 
 ---
 
 ## For developers
 
-One shared engine at the repository root; each app directory adds a UI, an operation set and a profile. Repository layout, local setup, the production build and the debug console commands are in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+One shared engine at the repository root; each app directory adds a UI, an operation set and a profile. Repository layout, local setup, the production build and debugging are in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 
 ```bash
 git clone https://github.com/RicardoJCMarques/EasyCAM5000.git
 cd EasyCAM5000 && npx serve # a local server is required; file:// will not work
 ```
 
----
-
 ## Status and known limitations
 
-**Suite version 1.7.0** - see the [changelog](./CHANGELOG.md). Versions track the
-suite as a whole; entries name the app they affect.
-
-Anything else lives in the [issue tracker](https://github.com/RicardoJCMarques/EasyCAM5000/issues).
+**Suite version 1.7.9.** Versions track the suite as a whole; the [changelog](./CHANGELOG.md) names the apps each entry affects and lists known problems. Anything else lives in the [issue tracker](https://github.com/RicardoJCMarques/EasyCAM5000/issues).
 
 ## Roadmap
 
 * Documentation in the interface languages
-* Exporting the tool library
-* Toolpath playback and material removal simulation in the 3D preview
+* Tool library management *tools*
+* Playback and material removal integrated in the CAM apps' 3D preview
+* EasyReverse5000 - G-code back into a draft geometry solid
 * Service Worker for offline use
-
----
 
 ## Security
 
-
-
----
+EasyCAM5000 runs entirely in your browser, with no server-side processing. Custom `.json` files are plain data, but load only ones from sources you trust: [SECURITY.md](./SECURITY.md).
 
 ## Contributing
 
 I am not actively seeking code contributions, but **testing reports are the most useful thing anyone can send** - especially confirmation that a post-processor works on real hardware.
 
-* [Report a bug or request a feature](https://github.com/RicardoJCMarques/EasyCAM5000/issues/new/choose)
-* [Ask a question](https://github.com/RicardoJCMarques/EasyCAM5000/discussions) - machine settings, posts, workflow
+* [Report a bug or request a feature](https://github.com/RicardoJCMarques/EasyCAM5000/issues/new/choose) · [Ask a question](https://github.com/RicardoJCMarques/EasyCAM5000/discussions)
 * [Review/add a translation](./language/README.md#reviewing-or-adding-a-language) with the [pack comparator tool](https://cam.eltryus.design/language/comparator/)
-* [CONTRIBUTING.md](./CONTRIBUTING.md) · [SUPPORT.md](./SUPPORT.md) · [SECURITY.md](./SECURITY.md) · [Code of Conduct](./CODE_OF_CONDUCT.md)
-
+* [CONTRIBUTING.md](./CONTRIBUTING.md) · [SUPPORT.md](./SUPPORT.md) · [Code of Conduct](./CODE_OF_CONDUCT.md)
 
 ## Obvious CTA
 
-If you use and like EasyCAM5000 don't forget to star it so it becomes more discoverable to other people.
+If you use and like EasyCAM5000, don't forget to star the repository so more people can find it.
 
-### Sponsorship
+## Sponsorship
 
 EasyCAM5000 is free software. If this tool saves you time or patience, [Github Sponsors](https://github.com/sponsors/RicardoJCMarques) and [Ko-fi contributions](https://ko-fi.com/eltryus) fund development time and test hardware. Manufacturers and industry partners can get visibility on the welcome screen and in the documentation.
 

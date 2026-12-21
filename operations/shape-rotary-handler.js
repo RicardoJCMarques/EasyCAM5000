@@ -150,18 +150,14 @@
       const cm = ctx.containers[0];
       const o = ctx.jobs[0].genOptions;
       return {
-        generatedAt: Date.now(),
         toolDiameter: o.toolDiameter,
-        toolShape: o.toolShape,
         refRadius: cm.refRadius,
-        totalDepth: cm.meta.appliedDepth,
         circumference: 2 * Math.PI * cm.refRadius,
         rotaryAxis: cm.axis, // slicing frame: 'x' | 'y'
         stockStartRadius: cm.meta.appliedStockStartRadius,
         // Radial-frame axial coordinate of column 0's centre: the 3D blank sits along the grid as is.
         originX: cm.originX,
         gridCols: cm.cols,
-        gridRows: cm.rows,
         cellSize: cm.cellX,
         developedSpace: true, // y = unwound arc at refRadius - the machine pass must convert
         is3DToolpath: true

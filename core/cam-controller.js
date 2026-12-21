@@ -1,9 +1,9 @@
 /*!
  * @file        core/cam-controller.js
- * @description Shared controller base class.
- *              Owns core initialization, profile loading, pipeline management,
- *              WASM loading, UI boilerplate wiring, export coordination, and
- *              debug utilities.
+ * @description CAM controller base class - the CAM half on top of AppController:
+ *              operation handlers, post-processors, laser profiles and the tool
+ *              library, WASM, pipeline state, the 2D/3D switch, the CAM 3D
+ *              preview, export coordination and typed file intake.
  * @author      Eltryus - Ricardo Marques
  * @copyright   2025-2026 Eltryus - Ricardo Marques
  * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
@@ -18,15 +18,11 @@
 
   const C = ROOT.CAMConfig.constants;
   const D = ROOT.CAMConfig.defaults;
-  const debugState = D.debug;
 
   // Held in constants: build.js embeds the setups and laser profiles in
   // dist and deletes the files.
   const SETUPS_URL = '../export/processors/';
   const LASER_PROFILES_URL = '../export/profiles/';
-
-  // Resolved against the page, as the modulepreload <link> is, so both name one module-map entry.
-  const RENDERER3D_URL = new URL('../renderer3d/renderer3d-core.js', document.baseURI).href;
 
   // `embedded`: build.js's table keyed by id in dist, null in source.
   async function loadShipped(embedded, baseUrl, id) {
@@ -39,162 +35,105 @@
     return response.json();
   }
 
-  class CamController {
+  class CamController extends AppController {
     constructor() {
-      this.core = null;
-      this.ui = null;
-      this.parameterStore = null;
-      this.inputRenderer = null;
-      this.appProfile = null;
-      this.modalManager = null;
-      this.shortcutManager = null;
+      super();
       this.registry = null;
-      this.storageKeys = null;
-      this.activeDropdown = null;
-      this.customFiles = null;
-      // The batch ingestFiles is loading: BaseAppUI.reportFileLoaded
-      // counts each file that loads into it.
-      this.fileTally = null;
-
-      this.initState = {
-          coreReady: false,
-          uiReady: false,
-          wasmReady: false,
-          fullyReady: false,
-          error: null
-      };
-
+      this.initState.wasmReady = false;
       this._refresh3DQueued = false;
       this._hasFitted3DOnce = false;
-      this.renderer3D = null;
-      this._mount3D = null; // in-flight Renderer3D.mount, shared by concurrent callers
-      this._load3D = null; // in-flight renderer3d import, shared by every caller
-      this._zoneMemory = new Map(); // focus zone id → last focused element
       this._renderMode = '2d';
       this._modeSwitching = false;
-
-      // Safari drops back-to-back downloads; deliverFiles spaces them out.
-      this.pacesDownloads = /AppleWebKit/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent);
     }
 
     // ────────────────────────────────────────────────────────────────────
-    // Shared Initialization Sequence
+    // Initialization Hooks
     // ────────────────────────────────────────────────────────────────────
 
-    async initialize() {
-      const appLabel = this.getAppLabel();
-      this.debug(`${appLabel} initializing...`);
+    createCore(hooks) {
+      return new CamCore(hooks);
+    }
+
+    /** The job's modals beside the shared ones. EasyTrace adds its laser choice. */
+    modalTable() {
+      return {
+        ...super.modalTable(),
+        welcome: {
+          id: 'welcome-modal',
+          view: CamWelcomeView,
+          hashOpen: true,
+          onDismiss: 'quickstart'
+        },
+        quickstart: {
+          id: 'quickstart-modal',
+          view: QuickstartView,
+          hashable: true,
+          hashOpen: true,
+          skippable: true
+        },
+        exportManager: { id: 'exporter-manager-modal', view: ExportManagerView },
+        drillTooling: { id: 'drill-tooling-modal', view: DrillToolingView }
+      };
+    }
+
+    async loadProfile(embeddedVarName, fetchPath) {
+      const data = await super.loadProfile(embeddedVarName, fetchPath);
+      if (!data) return null;
+      this.registry = new OperationRegistry(data);
+      if (D.debug.enabled) this.registry.validate(); // Keep behind D.debug.enabled to avoid spam
+      this.core.setRegistry(this.registry);
+      return data;
+    }
+
+    /** Engine services live on the core; the UI reaches them through it. */
+    async onProfileReady() {
+      const toolLibrary = new ToolLibrary();
+      toolLibrary.registry = this.registry;
+      await toolLibrary.init();
+      this.core.toolLibrary = toolLibrary;
+      await this.initPostProcessors();
+      await this.initGraphicsExporter();
+      this.registerHandlers();
+    }
+
+    customFileHooks() {
+      return {
+        ...super.customFileHooks(),
+        // A library swap marks the operations whose tools it changed.
+        onToolLibraryChange: (previous) => this.invalidateToolChanges(previous),
+      };
+    }
+
+    /** Restores the machine class the session was left in before any panel renders against it. */
+    onSettingsReady() {
+      const saved = this.core.settings.pipeline;
+      if (saved.machineClass) this.core.setMachineClass(saved.machineClass, saved.classByType);
+    }
+
+    async onUIReady() {
+      let wasmReady = false;
       try {
-        // Language first: everything below may need to word a message.
-        await i18n.init();
-        // Core
-        this.initCore();
-        this.onCoreReady();
-        // Profile & Data
-        const pc = this.getProfileConfig();
-        await this.loadProfile(pc.embeddedVar, pc.fetchPath);
-        this.storageKeys = C.storageKeys.forApp(this.appProfile.meta.app);
-        // Static markup is translated before any panel builds on it or
-        // clones one of its templates.
-        i18n.setApp(this.appProfile.meta.app);
-        i18n.applyStaticText();
-        // Engine services live on the core; the UI reaches them through it.
-        const toolLibrary = new ToolLibrary();
-        toolLibrary.registry = this.registry;
-        await toolLibrary.init();
-        this.core.toolLibrary = toolLibrary;
-        // Pipeline & Storage
-        await this.initPostProcessors();
-        await this.initGraphicsExporter();
-        this.registerHandlers();
-        // Custom setups, laser profiles and the tool library register
-        // after the built-ins they extend and before loadSettings
-        // resolves against them.
-        this.customFiles = new CustomFiles(this.core, {
-          // A library swap marks the operations whose tools it changed.
-          onToolLibraryChange: (previous) => this.invalidateToolChanges(previous),
-        });
-        if (debugState.enabled) await this.customFiles.checkShipped();
-        const startupNotes = await this.customFiles.restore();
-        this.core.loadSettings(this.storageKeys.settings);
-        startupNotes.push(...this.customFiles.reconcile());
-        // Restore the machine class the session was left in before any
-        // panel renders against it.
-        const saved = this.core.settings.pipeline;
-        if (saved.machineClass) this.core.setMachineClass(saved.machineClass, saved.classByType);
-        // UI
-        this.ui = this.createUI();
-        const uiReady = await this.ui.init();
-        this.initState.uiReady = uiReady;
-        if (!uiReady) throw new Error('UI initialization failed');
-        this.modalManager = new ModalManager(this);
-        // One console handle for every app, set as soon as there is
-        // something worth inspecting.
-        window.cam = this;
-        // WASM
-        let wasmReady = false;
-        try {
-          this.debug('Loading Clipper2 WASM modules...');
-          wasmReady = !!(await this.core.initializeProcessors());
-          if (wasmReady) this.debug('Clipper2 WASM modules loaded successfully');
-        } catch (error) {
-          console.error('WASM initialization error:', error);
-        }
-        this.initState.wasmReady = wasmReady;
-        if (!wasmReady) {
-          console.warn('WASM modules failed - running in fallback mode');
-          this.ui.setStatus(i18n.t('status.wasmFailed'), 'warning');
-        }
-        // Events & Shortcuts
-        this.shortcutManager = new ShortcutManager(this.modalManager);
-        this.registerAppShortcuts();
-        this.registerSharedShortcuts();
-        this.bindSharedEvents();
-        this.onBindEvents();
-        // Finalize
-        this.onFinalize();
-        this.hideLoadingOverlay();
-        this.initState.fullyReady = true;
-        // Download and parse the 3D module without running it; load3D runs it on
-        // intent. Skipped when the browser asks to save data.
-        this.whenSettled(() => {
-          if (this._load3D || navigator.connection?.saveData) return;
-          const link = document.createElement('link');
-          link.rel = 'modulepreload';
-          link.href = RENDERER3D_URL;
-          link.fetchPriority = 'low';
-          document.head.append(link);
-        });
-        this.ui.setStatus(i18n.t('status.ready'), startupNotes.length > 0 ? 'warning' : 'normal', { notes: startupNotes });
-        console.log(`${appLabel} Ready!`);
-      } catch (err) {
-        this.initState.error = err.message;
-        // Before the status line exists, the page's startup handler
-        // shows the failure on the loading overlay.
-        if (!this.ui?.statusManager) throw err;
-        console.error(`${appLabel} initialization failed:`, err);
-        this.ui.setStatus(i18n.t('status.initFailed', { error: err }), 'error');
-        this.hideLoadingOverlay();
+        this.debug('Loading Clipper2 WASM modules...');
+        wasmReady = !!(await this.core.initializeProcessors());
+        if (wasmReady) this.debug('Clipper2 WASM modules loaded successfully');
+      } catch (error) {
+        console.error('WASM initialization error:', error);
+      }
+      this.initState.wasmReady = wasmReady;
+      if (!wasmReady) {
+        console.warn('WASM modules failed - running in fallback mode');
+        this.ui.setStatus(i18n.t('status.wasmFailed'), 'warning');
       }
     }
 
-    // ────────────────────────────────────────────────────────────────────
-    // Abstract hooks - subclasses MUST override
-    // ────────────────────────────────────────────────────────────────────
-
-    /** @returns {string} Display name for console */
-    getAppLabel() {
-      return 'CamApp';
+    /** The live viewport is whichever surface the render mode shows. */
+    focusZones() {
+      const viewportId = this.renderMode === '3d' ? 'viewport-3d' : 'preview-canvas';
+      return ['cam-toolbar', 'sidebar-left', viewportId, 'sidebar-right'];
     }
 
-    /** @returns {{ embeddedVar: string, fetchPath: string }} */
-    getProfileConfig() {
-      throw new Error('getProfileConfig() not implemented');
-    }
-
-    /** @returns {BaseAppUI} */
-    createUI() {
-      throw new Error('createUI() not implemented');
+    on3DThemeChanged() {
+      this.refresh3D();
     }
 
     /** Subclasses register PARSERS here, then call super. */
@@ -213,9 +152,7 @@
       const register = (key, className, optional) => {
         const Ctor = window[className];
         if (typeof Ctor === 'undefined') {
-          if (!optional) {
-            console.error(`[Controller] Handler class '${className}' for '${key}' not loaded`);
-          }
+          if (!optional) console.error(`[Controller] Handler class '${className}' for '${key}' not loaded`);
           return;
         }
         this.core.registerHandler(key, new Ctor(this.core));
@@ -227,35 +164,6 @@
         register(key, className, false);
       }
     }
-
-    // ────────────────────────────────────────────────────────────────────
-    // Optional hooks - subclasses MAY override
-    // ────────────────────────────────────────────────────────────────────
-
-    /**
-     * Ingest one file into one operation type. Apps own their parser and
-     * operation wiring; ingestFiles sequences them.
-     * @param {File} file
-     * @param {string} type
-     */
-    async processFile(file, type) { throw new Error('processFile() not implemented'); }
-
-    /*Register app-specific keyboard handlers.*/
-    registerAppShortcuts() {}
-
-    /** @returns {string[]} operation types the quickstart modal offers drop zones for */
-    getQuickstartOpTypes() {
-      return [];
-    }
-
-    /** Extra core setup after initCore (scene refs, history, stock) */
-    onCoreReady() {}
-
-    /** Wire app-specific DOM events (toolbar, file drops, etc) */
-    onBindEvents() {}
-
-    /** Final render pass, show welcome, assign window globals */
-    onFinalize() {}
 
     // ────────────────────────────────────────────────────────────────────
     // 3D Viewport
@@ -310,8 +218,7 @@
     exit3DMode() {
       const container = document.getElementById('viewport-3d');
       const hadFocus = !!container && container.contains(document.activeElement);
-      // this.renderer3D?.simulator.stop();
-      // this.renderer3D?.setActive(false);
+      this.renderer3D?.setActive(false);
       const shell = document.querySelector('.canvas-container');
       if (container) container.hidden = true;
       if (shell) delete shell.dataset.renderMode;
@@ -335,9 +242,6 @@
      * empty canvas the user then has to undo.
      */
     has2DContent() { return true; }
-
-    /** Hook: a click on the 3D view hit something. */
-    on3DPick(hit) {}
 
     /** Reflects has2DContent on the toolbar button. */
     sync3DToggleAvailability() {
@@ -496,6 +400,24 @@
     }
 
     /**
+     * The stock the 3D view draws, as an exported program's stock record gives
+     * it: the box's bounds in the machine frame, in mm, or null when the app
+     * draws none.
+     * @returns {?{minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number}}
+     */
+    exportStock() {
+      const box = this.get3DStockBox();
+      if (!box) return null;
+      const { minX, maxX, minY, maxY } = TransformMath.transformBounds(box.matrix, {
+        minX: box.centerX - box.width / 2,
+        maxX: box.centerX + box.width / 2,
+        minY: box.centerY - box.depth / 2,
+        maxY: box.centerY + box.depth / 2
+      });
+      return { minX, maxX, minY, maxY, minZ: box.topZ - box.thickness, maxZ: box.topZ };
+    }
+
+    /**
      * App-specific model drawing (meshes, rotary/indexed blanks), in the frame
      * ctx.frameAxis names.
      * @param {{view, w2m, machineMatrix, topZ, frameAxis, focus}} ctx
@@ -521,131 +443,17 @@
     // ────────────────────────────────────────────────────────────────────
 
     registerSharedShortcuts() {
-      window.addEventListener('themechange', () => {
-        if (!this.renderer3D) return;
-        this.renderer3D.setOptions(this.buildRenderer3DOptions());
-        this.refresh3D();
-      });
-      window.addEventListener("settingschange", () => this.refresh3D());
-      this.core.scene.addTransformListener(() => this.refresh3D());
       this.shortcutManager.registerActions({
         toggle3D: () => this.toggle3DMode(),
-        zoomFit: () => this.ui.zoomFit(),
-        zoomIn: () => this.ui.zoomIn(),
-        zoomOut: () => this.ui.zoomOut(),
-        toggleGrid: () => {
-          if (this.ui.renderer) {
-            const t = document.getElementById("show-grid");
-            if (t) {
-              t.checked = !t.checked;
-              t.dispatchEvent(new Event("change", { bubbles: true }));
-            } else {
-              this.ui.renderer.setOptions({ showGrid: !this.ui.renderer.options.showGrid });
-            }
-          }
-        },
         toggleWireframe: () => {
           const t = document.getElementById('show-wireframe');
           if (!t) return;
           t.checked = !t.checked;
           t.dispatchEvent(new Event('change', { bubbles: true }));
-        },
-        escape: e => this.handleEscapeKey(e),
-        showHelp: () => this.modalManager.showModal("help"),
-        toggleVerboseDebug: () => {
-          const t = document.getElementById("debug-log-toggle");
-          if (t) {
-            t.checked = !t.checked;
-            t.dispatchEvent(new Event("change", { bubbles: true }));
-            this.ui.setStatus(i18n.t(t.checked ? 'messages.view.verboseOn' : 'messages.view.verboseOff'), 'info', { log: false });
-            }
-        },
-        cycleFocusZone: e => this.cycleFocusZone(e.shiftKey ? -1 : 1)
-      });
-      // Hard reads. defaults.ui.shortcuts is the vocabulary and is not
-      // optional - a `?.` here turns a typo in config.js into an app
-      // with no keyboard and no error.
-      const profileTable = this.appProfile.ui.shortcuts || [];
-      const overridden = new Set(profileTable.map(s => s.combo));
-      const shared = D.ui.shortcuts.filter(s => !overridden.has(s.combo));
-      this.shortcutManager.applyTable([...profileTable, ...shared]);
-    }
-
-    // ────────────────────────────────────────────────────────────────────
-    // Focus Zone Cycling
-    // ────────────────────────────────────────────────────────────────────
-
-    cycleFocusZone(direction) {
-      if (this.modalManager.activeModal) return;
-      // The viewport zone is whichever surface is live. The hidden one
-      // cannot take focus, and its _zoneMemory entry must not be picked.
-      const viewportId = this.renderMode === '3d' ? 'viewport-3d' : 'preview-canvas';
-      const zones = ['cam-toolbar', 'sidebar-left', viewportId, 'sidebar-right'];
-      const activeEl = document.activeElement;
-      let currentIndex = -1;
-      // Dynamically find the current zone and save the specific element focused
-      zones.forEach((id, index) => {
-        const el = document.getElementById(id);
-        if (el && el.contains(activeEl)) {
-          currentIndex = index;
-          if (activeEl !== document.body) {
-            this._zoneMemory.set(id, activeEl);
-          }
         }
       });
-      // Calculate the next zone index, defaulting to the start/end if focus was lost
-      const nextIndex = currentIndex === -1
-        ? (direction > 0 ? 0 : zones.length - 1)
-        : (currentIndex + direction + zones.length) % zones.length;
-      const nextId = zones[nextIndex];
-      const nextZoneEl = document.getElementById(nextId);
-      if (!nextZoneEl) return;
-      // Restore focus to the remembered element, or grab the first available target
-      let landed = null;
-      const remembered = this._zoneMemory.get(nextId);
-      if (remembered && document.body.contains(remembered) && remembered.offsetParent !== null) {
-        remembered.focus();
-        landed = remembered;
-      } else if (nextZoneEl.hasAttribute('tabindex')) {
-        // querySelector below only searches descendants. The viewport
-        // zones ARE the zone element and a canvas has no children so
-        // without this branch focus never enters them.
-        nextZoneEl.focus();
-        landed = nextZoneEl;
-      } else {
-        const target = nextZoneEl.querySelector(
-          '[tabindex="0"], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), select:not([disabled])'
-        );
-        if (target) { target.focus(); landed = target; }
-      }
-
-      if (!landed) return;
-      this.ui.setStatus(i18n.t('messages.view.zoneFocused', {
-        zone: nextZoneEl.getAttribute('aria-label')
-      }), 'info', { log: false });
+      super.registerSharedShortcuts();
     }
-
-    /**
-     * Asks before a destructive action and returns focus afterwards. EasyShape's
-     * deletes are undoable and still ask; their messages point to Ctrl+Z.
-     */
-    confirmDestructive(title, message, onConfirm, confirmText = i18n.t('common.delete')) {
-      const returnTo = document.activeElement;
-      const restore = () => {
-        if (returnTo && document.body.contains(returnTo)) returnTo.focus();
-      };
-      this.modalManager.showWarning(title, message, {
-        confirmText,
-        onConfirm: () => {
-          onConfirm();
-          restore();
-        },
-        onCancel: restore
-      });
-    }
-
-    /** Subclasses override for escape behavior */
-    handleEscapeKey(e) {}
 
     /** Hook: puts keyboard focus back on the app's tree after a sidebar action or Escape. */
     returnFocusToTree() {}
@@ -653,54 +461,6 @@
     // ────────────────────────────────────────────────────────────────────
     // Core Initialization
     // ────────────────────────────────────────────────────────────────────
-
-    initCore() {
-      // ParameterStore is built before loadProfile, so registry and
-      // toolLibrary are still null here. The getters bind late; a plain
-      // value would freeze the nulls and every stage cascade would return
-      // empty with no error anywhere.
-      const ctrl = this;
-      this.core = new CamCore({
-        emit: (type, detail) => window.dispatchEvent(new CustomEvent(type, { detail })),
-        // Calls, not window.localStorage itself: reading that property
-        // throws where site data is blocked, and CamCore guards its calls.
-        storage: {
-          getItem: key => localStorage.getItem(key),
-          setItem: (key, value) => localStorage.setItem(key, value)
-        }
-      });
-      this.parameterStore = new ParameterStore({
-        get settings() { return ctrl.core.settings; },
-        get registry() { return ctrl.core.registry; },
-        get toolLibrary() { return ctrl.core.toolLibrary; },
-        getOperation: id => ctrl.core.store.getOperation(id)
-      });
-      this.inputRenderer = new InputRenderer(this.parameterStore, this.core);
-      this.initState.coreReady = true;
-    }
-
-    async loadProfile(embeddedVarName, fetchPath) {
-      let data;
-      if (typeof window[embeddedVarName] !== 'undefined') {
-        data = window[embeddedVarName];
-      } else {
-        try {
-          const resp = await fetch(fetchPath);
-          if (resp.ok) data = await resp.json();
-          else console.error(`Failed to load profile: ${fetchPath} (${resp.status})`);
-        } catch (e) {
-          console.error(`Failed to load profile: ${fetchPath}`, e);
-        }
-      }
-      if (!data) return null;
-      if (data.parameters) this.parameterStore.setDefinitions(data.parameters);
-      this.registry = new OperationRegistry(data);
-      if (D.debug.enabled) this.registry.validate(); // Keep behind D.debug.enabled to avoid spam
-      this.core.setRegistry(this.registry);
-      this.appProfile = data;
-      this.core.appProfile = data;
-      return data;
-    }
 
     /**
      * The shipped setups, in constants.setups order - the order Machine
@@ -815,33 +575,6 @@
       };
     }
 
-    /**
-     * Safari serialises programmatic downloads and drops everything after
-     * the first unless they are paced. An archive is one download, so it
-     * needs no pacing anywhere.
-     */
-    async deliverFiles(files, archiveName = null) {
-      if (archiveName) {
-        this.triggerDownload(await ZipWriter.build(files), archiveName);
-        return;
-      }
-      for (const file of files) {
-        this.triggerDownload(file.blob, file.filename);
-        if (this.pacesDownloads) await new Promise(res => setTimeout(res, 500));
-      }
-    }
-
-    triggerDownload(blob, filename) {
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }
-
     // ────────────────────────────────────────────────────────────────────
     // File Intake
     // ────────────────────────────────────────────────────────────────────
@@ -865,7 +598,7 @@
      */
     openFilePicker(type = null) {
       const input = document.getElementById('file-input-hidden');
-      input.accept = type ? this.registry.acceptFor(type) : [...this.registry.extensions(), '.json'].join(',');
+      input.accept = type ? this.registry.acceptFor(type) : [...this.registry.extensions(), '.json', '.zip'].join(',');
       input.onchange = () => {
         const files = [...input.files];
         input.value = '';
@@ -903,221 +636,28 @@
       return count;
     }
 
-    /**
-     * Every way files arrive ends here: a drop, the pickers, the
-     * quickstart and the examples. Custom files go to their importer; the
-     * rest load under one task, each through the app's processFile as the
-     * type typeOf gives it. A file without a type is skipped, and more
-     * than one file, or any skipped, ends in one summary line.
-     * @param {File[]} files
-     * @param {(file: File) => ?string} [typeOf] - routeFile by default
-     * @param {{replace?: boolean}} [options] - replace: clear the workspace first,
-     *     inside the task, so the cleared workspace is not painted before the load
-     */
-    async ingestFiles(files, typeOf = file => this.routeFile(file), { replace = false } = {}) {
-      let custom;
-      try {
-        custom = await this.customFiles.take(files);
-      } catch (error) {
-        console.error('[Controller] Custom file import failed:', error);
-        this.ui.setStatus(i18n.t('customFiles.report.importFailed', { error }), 'error');
-        return;
-      }
-      const entries = custom.rest.map(file => ({ file, type: typeOf(file) }));
-      const loadable = entries.filter(entry => entry.type);
-      const skipped = entries.length - loadable.length;
-      const tally = this.fileTally = { loaded: 0, warnings: 0 };
-      try {
-        if (loadable.length > 0) {
-          const label = file => ({ key: 'progress.loadingFile', values: { file: file.name } });
-          await this.ui.runTask(label(loadable[0].file), async task => {
-            if (replace) this.clearWorkspace();
-            for (const [i, { file, type }] of loadable.entries()) {
-              task.tick({ frac: i / loadable.length, label: label(file) });
-              await this.processFile(file, type);
-            }
-          });
-        }
-      } finally {
-        this.fileTally = null;
-      }
-      if (tally.loaded > 0) {
-        this._hasFitted3DOnce = false;
-        this.ui.zoomFit();
-      }
-      // The custom-file report is a modal: it opens once the load's task
-      // has released the page.
-      if (custom.results.length > 0) this.ui.reportCustomFiles(custom.results);
-      // Custom files only, or one file that keeps the line its own load wrote.
-      if (entries.length === 0 || (entries.length === 1 && skipped === 0)) return;
-      const failed = loadable.length - tally.loaded;
-      // Skipped files follow the summary as a sentence of their own.
-      const withSkipped = message => skipped === 0 ? message : {
-        key: 'messages.files.dropWithSkipped',
-        values: { message, skipped: { key: 'messages.files.dropSkipped', values: { count: skipped } } }
-      };
-      if (loadable.length === 0) {
-        this.ui.setStatus(withSkipped({ key: 'messages.files.dropNothing' }), 'warning');
-      } else if (failed > 0) {
-        this.ui.setStatus(withSkipped({ key: 'messages.files.dropFailed', values: { count: tally.loaded, failed } }), 'warning');
-      } else if (tally.warnings > 0) {
-        const warnings = { key: 'messages.files.warningCount', values: { count: tally.warnings } };
-        this.ui.setStatus(withSkipped({ key: 'messages.files.dropWarnings', values: { count: tally.loaded, warnings } }), 'warning');
-      } else if (skipped > 0) {
-        this.ui.setStatus(withSkipped({ key: 'messages.files.dropLoaded', values: { count: tally.loaded } }), 'info');
-      } else {
-        this.ui.setStatus({ key: 'messages.files.dropSuccess', values: { count: tally.loaded } }, 'success', { log: false });
-      }
+    /** The extensions the profile's operation types declare, custom files and zips. */
+    intakeExtensions() {
+      return [...this.registry.extensions(), '.json', '.zip'];
     }
 
-    // ────────────────────────────────────────────────────────────────────
-    // Example Loading
-    // ────────────────────────────────────────────────────────────────────
-
-    getExamples() {
-      return this.appProfile.examples;
+    /** A loaded batch is framed again in 3D too. */
+    afterIngest() {
+      this._hasFitted3DOnce = false;
+      super.afterIngest();
     }
-
-    /** An example's caption from the language pack. */
-    exampleLabel(exampleId) {
-      return i18n.t(`examples.${exampleId}`);
-    }
-
-    /**
-     * Replaces the workspace with one of the profile's examples. Files are
-     * fetched as bytes, so binary formats survive; each app's processFile
-     * decodes what it needs.
-     */
-    async loadExample(exampleId) {
-      const example = this.getExamples()?.[exampleId];
-      if (!example) {
-        this.ui.setStatus(i18n.t('messages.examples.notFound', { id: exampleId }), 'error');
-        return;
-      }
-      const label = this.exampleLabel(exampleId);
-      this.ui.setStatus(i18n.t('messages.examples.loading', { name: label }), 'info');
-      // Download before clearing: the workspace never sits empty during the
-      // fetch, and a failed download leaves it as it was.
-      const fetched = await Promise.all(Object.entries(example.files || {}).map(async ([type, filepath]) => {
-        const name = filepath.split('/').pop();
-        try {
-          const response = await fetch(filepath);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return [new File([await response.arrayBuffer()], name), type];
-        } catch (e) {
-          console.error(`Failed to load example file ${filepath}:`, e);
-          this.ui.setStatus(i18n.t('messages.files.loadFailed', { file: name, error: e }), 'error');
-          return null;
-        }
-      }));
-      const types = new Map(fetched.filter(Boolean));
-      if (types.size === 0) return;
-      await this.ingestFiles([...types.keys()], file => types.get(file), { replace: true });
-      this.ui.setStatus(i18n.t('messages.examples.loaded', { name: label }), 'success');
-    }
-
-    /** Hook: empties the workspace before an example loads. */
-    clearWorkspace() {}
 
     // ────────────────────────────────────────────────────────────────────
     // UI Wiring
     // ────────────────────────────────────────────────────────────────────
 
-    hideLoadingOverlay(delay = 300) {
-      const overlay = document.getElementById('loading-overlay');
-      if (overlay) setTimeout(() => overlay.classList.add('is-hidden'), delay);
-    }
-
-    setupToolbarDropdown(btnId, menuId) {
-      const btn = document.getElementById(btnId);
-      const menu = document.getElementById(menuId);
-      btn.setAttribute("aria-haspopup", "true");
-      btn.setAttribute("aria-expanded", "false");
-      menu.setAttribute("role", "menu");
-      menu.querySelectorAll(".menu-item").forEach(item => {
-        item.setAttribute("role", "menuitem");
-        item.setAttribute("tabindex", "-1");
-      });
-      const closeMenu = (restoreFocus = false) => {
-        btn.classList.remove("active");
-        btn.setAttribute("aria-expanded", "false");
-        menu.classList.remove("is-open");
-        if (this.activeDropdown?.menu === menu) this.activeDropdown = null;
-        restoreFocus && btn.focus();
-      };
-      const openMenu = () => {
-        this.closeDropdown();
-        btn.classList.add("active");
-        btn.setAttribute("aria-expanded", "true");
-        menu.classList.add("is-open");
-        this.activeDropdown = { menu, close: closeMenu };
-        menu.querySelector(".menu-item")?.focus();
-      };
-      btn.addEventListener("click", e => {
-        e.stopPropagation();
-        menu.classList.contains("is-open") ? closeMenu() : openMenu();
-      });
-      btn.addEventListener("keydown", e => {
-        if ("ArrowDown" === e.key) {
-          e.preventDefault();
-          openMenu();
-        }
-      });
-      menu.addEventListener("keydown", e => {
-        const items = Array.from(menu.querySelectorAll(".menu-item:not([disabled])"));
-        const idx = items.indexOf(document.activeElement);
-        if ("ArrowDown" === e.key) {
-          e.preventDefault();
-          items[(idx + 1) % items.length]?.focus();
-        } else if ("ArrowUp" === e.key) {
-          e.preventDefault();
-          items[(idx - 1 + items.length) % items.length]?.focus();
-        } else if ("Home" === e.key) {
-          e.preventDefault();
-          items[0]?.focus();
-        } else if ("End" === e.key) {
-          e.preventDefault();
-          items[items.length - 1]?.focus();
-        } else if ("Escape" === e.key) {
-          e.preventDefault();
-          e.stopPropagation();
-          closeMenu(true);
-        } else if ("Tab" === e.key) {
-          closeMenu();
-        }
-      });
-      document.addEventListener("click", e => {
-        menu.classList.contains("is-open") && !btn.contains(e.target) && !menu.contains(e.target) && closeMenu();
-      });
-      menu.addEventListener("click", e => {
-        if (e.target.closest(".menu-item")) closeMenu();
-        else e.stopPropagation();
-      });
-    }
-
-    closeDropdown() {
-      this.activeDropdown?.close();
-    }
-
-    /**
-     * Events every app has: the shared toolbar buttons, and the page as
-     * a file drop target. onBindEvents adds each app's own.
-     */
+    /** The shared events, and the CAM toolbar's 2D/3D switch and exports. */
     bindSharedEvents() {
+      super.bindSharedEvents();
+      window.addEventListener('settingschange', () => this.refresh3D());
+      this.core.scene.addTransformListener(() => this.refresh3D());
       const onClick = (id, handler) => document.getElementById(id)?.addEventListener('click', handler);
-      this.setupToolbarDropdown('quick-actions-btn', 'quick-actions-menu');
-      onClick('zoom-fit-btn', () => this.ui.zoomFit());
-      onClick('zoom-in-btn', () => this.ui.zoomIn());
-      onClick('zoom-out-btn', () => this.ui.zoomOut());
-      onClick('btn-help', () => this.modalManager.showModal('help'));
       onClick('btn-toggle-3d', () => this.toggle3DMode());
-      // Pointing at or tabbing to the toggle runs the 3D module ahead of the click.
-      const toggle3D = document.getElementById('btn-toggle-3d');
-      toggle3D.addEventListener('pointerenter', () => this.load3D(), { once: true });
-      toggle3D.addEventListener('focus', () => this.load3D(), { once: true });
-      onClick('dismiss-viewport-bar', () => {
-        document.getElementById('workspace-viewport-bar')?.classList.add('dismissed');
-      });
       onClick('toolbar-export-manager', () => {
         this.closeDropdown();
         this.openExportManager();
@@ -1137,110 +677,11 @@
           this.ui.setStatus(i18n.t('messages.view.canvasFailed', { error }), 'error');
         }
       });
-      // The whole page takes file drops, except while a modal or a task
-      // holds it; the quickstart's zones stop their own drops before
-      // here. Other drags, row sorting among them, are left alone.
-      const refused = () => this.modalManager.activeModal || this.ui.statusManager.busy;
-      document.addEventListener('dragover', e => {
-        if (!e.dataTransfer.types.includes('Files')) return;
-        // Cancelled so the browser never opens the file itself.
-        e.preventDefault();
-        if (refused()) e.dataTransfer.dropEffect = 'none';
-      });
-      document.addEventListener('drop', async e => {
-        if (!e.dataTransfer.types.includes('Files')) return;
-        e.preventDefault();
-        if (refused()) return;
-        // filesFromDrop reads the DataTransfer before this handler yields.
-        await this.ingestFiles(await UIControls.filesFromDrop(e.dataTransfer));
-      });
-    }
-
-    /** The 3D module, imported once and shared; a failed import is not kept. */
-    load3D() {
-      if (!this._load3D) {
-        this._load3D = import(RENDERER3D_URL);
-        this._load3D.catch(() => { this._load3D = null; });
-      }
-      return this._load3D;
-    }
-
-    /**
-     * Runs `task` after the load event, `timing.settleDelay` and an idle slot, so
-     * background warm-ups stay out of startup and out of PageSpeed's trace.
-     */
-    whenSettled(task) {
-      const idle = () => {
-        if ('requestIdleCallback' in window) window.requestIdleCallback(task, { timeout: 2000 });
-        else task();
-      };
-      const wait = () => setTimeout(idle, D.ui.timing.settleDelay);
-      if (document.readyState === 'complete') wait();
-      else window.addEventListener('load', wait, { once: true });
-    }
-
-    // Lazy 3D mount: the view mounts on first use. Stock, 2D geometry
-    // and relief meshes flow in through refresh3D() so the view can
-    // never go stale. Machine-ready plans are not mirrored here - the
-    // export path owns toolpath generation.
-    // Concurrent callers share one in-flight mount, so a second F2 or a
-    // node selection during a slow first mount cannot create a second
-    // renderer, GPU device and canvas.
-    async open3DPreview(container) {
-      if (!this._mount3D) {
-        this._mount3D = (async () => {
-          await this.load3D();
-          const view = await window.Renderer3D.mount(container, {
-            ...this.buildRenderer3DOptions(),
-            // Device loss is raised by the browser or GPU driver (driver
-            // reset, GPU switch, browser bug). Reporting it is the whole
-            // handling.
-            onDeviceLost: (info) => this.ui.setStatus(
-              i18n.t('messages.view.gpuLost', { error: info.message }), 'error')
-          });
-          await view.attachOrbitTool({ onPick: hit => this.on3DPick(hit) });
-          this.renderer3D = view;
-          return view;
-        })();
-        // A failed mount must not block the next attempt.
-        this._mount3D.catch(() => { this._mount3D = null; });
-      }
-      return this._mount3D;
-    }
-
-    // 3D palette from the theme.
-    // REVIEW - This needs to be implemented in the same way 2d rendering does it.
-    buildRenderer3DOptions() {
-      const v = name => this.ui.readCSSVar(name);
-      return {
-        background: v('--color-render3d-background'),
-        skyColor: v('--color-render3d-sky'),
-        groundColor: v('--color-render3d-ground'),
-        gridColor: v('--color-render3d-grid'),
-        gridCenterColor: v('--color-render3d-grid-center'),
-        rapidColor: v('--color-render3d-rapid'),
-        cutColorShallow: v('--color-render3d-cut-shallow'),
-        cutColorDeep: v('--color-render3d-cut-deep'),
-        stockColor: v('--color-render3d-stock'),
-        surfaceColor: v('--color-render3d-surface'),
-        axisXColor: v('--color-render3d-axis-x'),
-        axisYColor: v('--color-render3d-axis-y'),
-        axisZColor: v('--color-render3d-axis-z'),
-        workholdingColor: v('--color-render3d-workholding')
-      };
     }
 
     // ────────────────────────────────────────────────────────────────────
     // Debug & Stats
     // ────────────────────────────────────────────────────────────────────
-
-    debug(message, data = null) {
-      if (debugState.enabled) {
-        data !== null
-          ? console.log(`[Controller] ${message}`, data)
-          : console.log(`[Controller] ${message}`);
-      }
-    }
 
     getStats() {
       return {

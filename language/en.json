@@ -68,8 +68,10 @@
       "progress": "Application loading progress"
     },
     "toolbar": {
-      "label": "Main toolbar",
       "actions": "Actions",
+      "label": "Main toolbar",
+      "closeProgram": "Close Program",
+      "pasteProgram": "Paste G-code",
       "openFiles": "Import Files…",
       "exportManager": "Export Files…",
       "exportCanvas": "Export Canvas SVG",
@@ -95,7 +97,40 @@
     "canvas": {
       "label": "Canvas",
       "view2d": "2D rendering canvas",
-      "view3d": "3D viewport. Arrow keys orbit, Shift and arrows pan, plus and minus zoom, Home fits."
+      "view3d": "3D viewport. Arrow keys orbit, Shift and arrows pan, plus and minus zoom, Home fits.",
+      "empty": {
+        "title": "No program open",
+        "text": "Drop G-code files, or a zip of them, anywhere on the page.",
+        "open": "Open G-code…",
+        "paste": "Paste G-code"
+      }
+    },
+    "playback": {
+      "label": "Playback",
+      "start": "To start",
+      "startTip": "To start (Ctrl+Left)",
+      "back": "Previous move",
+      "backTip": "Previous move (Left)",
+      "play": "Play",
+      "playTip": "Play (Space)",
+      "pause": "Pause",
+      "pauseTip": "Pause (Space)",
+      "stop": "Stop",
+      "stopTip": "Stop (S)",
+      "forward": "Next move",
+      "forwardTip": "Next move (Right)",
+      "end": "To end",
+      "endTip": "To end (Ctrl+Right)",
+      "scrubber": "Position in the program",
+      "speed": "Playback speed",
+      "speedValue": "{speed}×",
+      "time": "{elapsed} / {total}",
+      "readout": {
+        "label": "Position",
+        "line": "Line",
+        "speed": "V",
+        "speedTip": "Speed now, on the acceleration ramps (mm/min)"
+      }
     },
     "sidebars": {
       "right": "Settings"
@@ -146,7 +181,12 @@
     "expandLog": "Click to expand log",
     "toggleLog": "Toggle status log",
     "progress": "Operation progress",
-    "logHintViz": "Toggle verbose debug messages in the Viz Panel."
+    "logHintViz": "Toggle verbose debug messages in the Viz Panel.",
+    "programIdle": "{file} - {moves}",
+    "moveCount": {
+      "one": "{count} move",
+      "other": "{count} moves"
+    }
   },
   "progress": {
     "overlay": "{label}…",
@@ -174,6 +214,7 @@
     "vcarveFloors": "Preparing floors {done}/{total}",
     "slicingMesh": "Slicing mesh",
     "compensating": "Compensating",
+    "unpackingArchive": "Unpacking {file}",
     "upsampling": "Upsampling",
     "emitRoughing": "Emitting roughing",
     "emitFinishing": "Emitting finishing",
@@ -265,7 +306,9 @@
       "xOffset": "Stock origin X offset in mm",
       "yOffset": "Stock origin Y offset in mm",
       "fit": "Fit to Object",
-      "fitTip": "Fit Stock to Shape Size. 3D objects also set thickness."
+      "fitTip": "Fit Stock to Shape Size. 3D objects also set thickness.",
+      "defaultMargins": "Default Margins",
+      "defaultMarginsTip": "Stock 10 mm round the cuts, its top at the surface and 1 mm under the deepest cut"
     },
     "transform": {
       "title": "Shape Transform",
@@ -281,6 +324,9 @@
     },
     "machine": {
       "title": "Machine Settings"
+    },
+    "render": {
+      "title": "Rendering"
     },
     "inspector": {
       "title": "Operation Settings",
@@ -435,6 +481,50 @@
         "paths": "<strong>Path count:</strong> {count}",
         "skippedPads": "<strong>Overlapping Pads Skipped:</strong> {count}"
       }
+    },
+    "program": {
+      "title": "Program",
+      "none": "No program open",
+      "files": "Files",
+      "editTools": "Tool Details…",
+      "distance": "Distance",
+      "file": "File",
+      "lines": "Lines",
+      "moves": "Moves",
+      "tools": "Tools",
+      "time": "Run time",
+      "units": "Units",
+      "rotary": "Rotary word",
+      "warnings": "Warnings",
+      "values": {
+        "range": "{min} to {max}",
+        "distance": "{feed} mm feed, {rapid} mm rapid",
+        "toolDiameter": "T{number} ⌀{diameter:mm}",
+        "toolUnnamed": "No T word ⌀{diameter:mm}",
+        "none": "None",
+        "mm": "Millimeters (G21)",
+        "inch": "Inches (G20)",
+        "timeUnfed": {
+          "one": "{time}, plus {count} move with no feed rate",
+          "other": "{time}, plus {count} moves with no feed rate"
+        },
+        "warnings": {
+          "one": "{count} warning",
+          "other": "{count} warnings"
+        }
+      }
+    },
+    "commands": {
+      "title": "Commands",
+      "label": "Program lines",
+      "follow": "Follow playback",
+      "goTo": "Line",
+      "goToLabel": "Go to line",
+      "page": "Lines {first}-{last} of {count}",
+      "pagePrev": "Previous lines",
+      "pageNext": "Next lines",
+      "empty": "Paste a program here, or drop files anywhere on the page",
+      "pastedName": "Pasted program"
     }
   },
   "modals": {
@@ -466,23 +556,23 @@
       }
     },
     "laserConfig": {
-        "title": "Select Laser Type",
-        "intro": "Select your laser type. The same PCB files are used - only the output format changes.",
-        "types": {
-          "uv": {
-            "title": "UV Laser",
-            "badge": "Tested",
-            "text": "All Laser operations - copper isolation, clearing, drilling and board cutouts.",
-            "action": "Select UV"
-          },
-          "fiber": {
-            "title": "Fiber Laser",
-            "badge": "Sort of tested",
-            "text": "Laser for isolation and clearing operations. CNC G-code for drilling and cutouts.",
-            "action": "Use Fiber+CNC"
-          }
+      "title": "Select Laser Type",
+      "intro": "Select your laser type. The same PCB files are used - only the output format changes.",
+      "types": {
+        "uv": {
+          "title": "UV Laser",
+          "badge": "Tested",
+          "text": "All Laser operations - copper isolation, clearing, drilling and board cutouts.",
+          "action": "Select UV"
         },
-        "diodeNote": "<strong>Diode lasers / G-code lasers:</strong> If your laser uses standard G-code (e.g. GRBL-LPC, Marlin), use the CNC pipeline with a laser-compatible post-processor. The laser pipeline outputs vector/raster files for standalone laser software (LightBurn, RDWorks, LaserGRBL)."
+        "fiber": {
+          "title": "Fiber Laser",
+          "badge": "Sort of tested",
+          "text": "Laser for isolation and clearing operations. CNC G-code for drilling and cutouts.",
+          "action": "Use Fiber+CNC"
+        }
+      },
+      "diodeNote": "<strong>Diode lasers / G-code lasers:</strong> If your laser uses standard G-code (e.g. GRBL-LPC, Marlin), use the CNC pipeline with a laser-compatible post-processor. The laser pipeline outputs vector/raster files for standalone laser software (LightBurn, RDWorks, LaserGRBL)."
     },
     "quickstart": {
       "title": "Start a Project",
@@ -557,6 +647,22 @@
         "exportGcode": {
           "title": "Export G-code",
           "text": "Generate and download machine-ready files"
+        },
+        "openProgram": {
+          "title": "Open a Program",
+          "text": "Drop G-code files, or a zip of them, anywhere on the page, or use Open G-code in the Actions menu"
+        },
+        "playProgram": {
+          "title": "Play It Back",
+          "text": "Space plays and pauses; the scrubber, the arrow keys and the step buttons move through it"
+        },
+        "inspectProgram": {
+          "title": "Inspect a Line",
+          "text": "Pick a move in the 3D view or a line in the list: playback goes to the start of its command"
+        },
+        "stockProgram": {
+          "title": "Watch the Stock",
+          "text": "Set the stock and each tool's shape to see the material every move removes"
         }
       },
       "shortcuts": {
@@ -585,13 +691,25 @@
         "originBottomLeft": "Origin to bottom-left",
         "originCenter": "Origin to center",
         "originSave": "Save current origin",
+        "operationTypes": "Pick the operation type, in tab order",
         "toggleGrid": "Toggle grid",
         "toggleWireframe": "Toggle wireframe",
         "cycleOperations": "Cycle the loaded operations of one type: 1 Isolation, 2 Drill, 3 Clearing, 4 Stencil, 5 Cutout",
         "focusZones": "Cycle focus zones",
         "removeOperation": "Remove selected operation",
         "toggleVisibility": "Toggle layer visibility",
-        "showHelp": "Show this help"
+        "showHelp": "Show this help",
+        "playback": "Playback",
+        "togglePlay": "Play or pause",
+        "stop": "Stop: back to the start, the whole program shown",
+        "step": "Previous or next move",
+        "ends": "To the start or the end",
+        "toEnd": "Show the finished program",
+        "orbitKeys": "Orbit, while the 3D view has focus",
+        "listKeys": "Move through the program lines, while the list has focus",
+        "openFiles": "Open G-code files",
+        "pauseOrDeselect": "Pause, then clear the selected line",
+        "verbose": "Toggle verbose debug"
       },
       "a11y": {
         "title": "Accessibility Navigation",
@@ -600,7 +718,8 @@
         "toolbar": "<strong>Toolbar:</strong> Top actions and view modes",
         "tree": "<strong>Operations Tree:</strong> Left sidebar (File navigation)",
         "properties": "<strong>Properties:</strong> Right sidebar (Settings)",
-        "skipNote": "Note: Use the <strong>Skip Link</strong> (Tab on load) to jump to Canvas."
+        "skipNote": "Note: Use the <strong>Skip Link</strong> (Tab on load) to jump to Canvas.",
+        "playback": "<strong>Playback:</strong> The bar under the 3D view"
       },
       "tips": {
         "title": "Quick Tips",
@@ -609,7 +728,9 @@
         "protel": "Protel extensions help dropped files be assigned efficiently",
         "eyeIcon": "Use the eye icon in the tree to toggle layer visibility",
         "mouse": "Mouse wheel zooms; middle-click or right-click drags to pan",
-        "vizPanel": "Check the Visualization panel (bottom-left) for debug options"
+        "vizPanel": "Check the Visualization panel (bottom-left) for debug options",
+        "records": "Programs from EasyCAM5000 carry their tools, stock and rotary setup; other programs may ask for tool details",
+        "findText": "The browser's find (Ctrl+F) reaches the program lines"
       },
       "feedback": {
         "title": "Issues & Feedback",
@@ -647,11 +768,11 @@
       },
       "includeComments": {
         "label": "Include operation comments",
-        "help": "Adds readable notes to each file: a comment per operation in G-code, a header block in SVG. Unavailable when the post-processor cannot carry comments."
+        "help": "Adds readable comments to each file. In G-code: the date, the post, each operation with its tools and their diameters, and a line where each operation starts; in SVG, a header block. Unavailable when the post-processor cannot carry comments."
       },
       "verboseComments": {
         "label": "Verbose comments",
-        "help": "Adds each operation's tool, feeds, depths and deepest Z to the G-code header, so an old file reads without the project. G-code comments are always in English."
+        "help": "Adds the job notes to the G-code: each tool's geometry, the stock, and each operation's feeds, depths and deepest Z, in mm whatever the program's units. EasyView5000 reads them back, so an old file opens with its tools and stock. G-code comments are always in English."
       },
       "cncTitle": "CNC Output Options",
       "postProcessor": "Using post-processor: <post/>.",
@@ -721,7 +842,8 @@
         "text": "Fine if that is one physical tool - EasyCAM compares sizes, not tool library names. If they are different cutters, give each its own Tool Number in the Tool section of the geometry stage.",
         "size": "⌀{diameter:mm} ({label})"
       },
-      "stencilSeparate": "Exported as a separate file - stencil stock is a different setup."
+      "stencilSeparate": "Exported as a separate file - stencil stock is always different stock/setup.",
+      "releasesPartLast": "Cuts the part free, so it always runs last."
     },
     "drillTooling": {
       "title": "Drill Tooling",
@@ -753,7 +875,7 @@
       "help": {
         "size": "Hole diameter, or slot width. On an Excellon file, hover the size to see its tool code.",
         "features": "How many holes or slots the row holds. Holes and slots of one size get a row each, so each can take its own strategy and cutter.",
-        "strategy": "Peck plunges at each hole and at both ends of a slot. Mill rings out a feature wider than the cutter; one about as wide is cut in a single pass, a slot along its centreline and a hole as a plunge. Skip leaves the row uncut.",
+        "strategy": "Peck plunges at each hole and at both ends of a slot. Mill rings out a feature wider than the cutter; one about as wide is cut in a single pass, a slot along its centerline and a hole as a plunge. Skip leaves the row uncut.",
         "tool": "Cutter diameter for the row. Empty uses the feature's own size. Changing it discards generated paths.",
         "toolNumber": "The T number that calls the row's cutter: its pocket or collet. Every row except Skip needs one; rows that share a cutter can share a number.",
         "peck": "Depth of each peck on a Peck row. With canned cycles it is the Q word of G83 and G73; on a post without them EasyCAM writes the peck loop itself. Empty uses the operation's Peck Depth. 0, or Canned Cycle None, drills in one plunge.",
@@ -787,8 +909,45 @@
       },
       "inherit": "op"
     },
+    "toolDetails": {
+      "title": "Tool Details",
+      "subtitle": {
+        "one": "{file} - {count} tool",
+        "other": "{file} - {count} tools"
+      },
+      "notice": "Set the type and size of each tool so the stock is cut as the machine would cut it. Values the file gave are filled in; the rest use the default shown.",
+      "columns": {
+        "number": "T#",
+        "type": "Type",
+        "diameter": "⌀ (mm)",
+        "cornerRadius": "Corner R (mm)",
+        "tipDiameter": "Tip ⌀ (mm)",
+        "angle": "Angle (°)",
+        "angleTip": "V-bit: included angle. Tapered ball: angle per side. Drill: point angle.",
+        "effectiveDiameter": "Effective ⌀ (mm)",
+        "cuttingLength": "Flute Length (mm)",
+        "flutes": "Flutes",
+        "shankDiameter": "Shank ⌀ (mm)",
+        "totalLength": "Total Length (mm)",
+        "holderDiameter": "Holder ⌀ (mm)",
+        "holderStickout": "Stickout (mm)",
+        "source": "From"
+      },
+      "cellAria": "{column}, {tool}",
+      "unnamed": "No T word"
+    },
     "warning": {
       "title": "Warning"
+    },
+    "zip": {
+      "notArchive": "Not a zip archive",
+      "unsupportedFormat": "Uses ZIP64 or spans several disks, which this reader does not open",
+      "unsupportedBrowser": "This browser cannot unpack compressed archives",
+      "tooLarge": "Unpacks to more than {max} MB",
+      "damaged": "Damaged or incomplete",
+      "empty": "Holds no files",
+      "encrypted": "Password-protected",
+      "unsupportedMethod": "Compressed with method {method}; only stored and deflated files open"
     }
   },
   "dialogs": {
@@ -911,7 +1070,8 @@
       "noToolSkipped": {
         "one": "{feature}: {count} feature skipped - no usable tool assigned",
         "other": "{feature}: {count} features skipped - no usable tool assigned"
-      }
+      },
+      "pointDepth": "Through holes go {depth:mm} deeper for the drill point, so they leave the stock at full size."
     },
     "quickstart": {
       "willShow": "Quickstart will show on next visit"
@@ -952,9 +1112,13 @@
       "operationLabel": "{type}: {name}",
       "featureLabel": "{operation} - {feature}",
       "noToolChange": "{post} has no tool change, but a file in this job holds more than one tool. Turn off single-file export, split the drill files, or give those operations one tool number.",
+      "toolNumberLimit": "{post} takes tool numbers up to T{max}, but this job uses T{tool}. Use a lower tool number.",
+      "toolTableLimit": "{post}'s tool table holds T1 to T{max}, but this job uses T{tool}. Use a lower tool number, or set Tool Length Offset to None.",
       "routeIsReplacement": "Machine rotary route is set to axis replacement, which carries arc length on the Y word.",
       "noRotaryWord": "{post} has no {word} word for a rotary about {axis} - indexed 3+1 cannot be written for it.",
+      "rotaryTravel": "This program turns the 4th axis {turns} times, but {post} has limited rotary travel (one turn). Cut along the axis (finishing pattern Along, roughing along the axis), use indexed kinematics, or pick a post with a continuous rotary.",
       "rotaryNeedsMetric": "Rotary (4th-axis) export requires metric units. Switch the G-code units to mm.",
+      "rotaryNotContinuous": "{post} has limited rotary travel, and this pattern keeps turning the 4th axis.",
       "postNotFound": "Post-processor '{post}' not found",
       "noToolNumber": "No tool number resolved for this job - the program contains no T word.",
       "spindleCapped": "Spindle speed {rpm} RPM is above {post}'s maximum of {max} RPM; the program runs the spindle at {max} RPM.",
@@ -992,6 +1156,10 @@
       "pngEmpty": "PNG encoding returned no data."
     },
     "view": {
+      "canvasEmpty": "Nothing on the canvas to export",
+      "canvasExported": "Canvas exported successfully",
+      "canvasFailed": "Canvas export failed: {error}",
+      "contextFailed": "The program settings could not be applied: {error}",
       "no3dContainer": "3D viewport container missing from page",
       "view3dActive": "3D view active. F2 returns to 2D.",
       "view3dFailed": "3D preview failed: {error}",
@@ -999,12 +1167,7 @@
       "verboseOn": "Verbose debug on",
       "verboseOff": "Verbose debug off",
       "zoneFocused": "{zone} focused",
-      "canvasEmpty": "Nothing on the canvas to export",
-      "canvasExported": "Canvas exported successfully",
-      "canvasFailed": "Canvas export failed: {error}",
       "gpuLost": "3D view lost its GPU device ({error}). Reloading the page may or may not restore it.",
-      "enableFirst": "Enable '{option}' first",
-      "uiInitFailed": "Initialization error: {error}",
       "fusionFailed": "Fusion failed: {error}"
     },
     "files": {
@@ -1059,7 +1222,12 @@
         "other": "Loaded {file}: {count} drills (Guessed Format!)"
       },
       "unknownOperationType": "Unknown operation type: {type}",
-      "invalidType": "Invalid file type for {type}. Expected: {extensions}"
+      "invalidType": "Invalid file type for {type}. Expected: {extensions}",
+      "programLoaded": "Opened {file}: {moves}",
+      "programListed": "Added {file} to Files",
+      "programClosed": "Closed {file}",
+      "pasteRefused": "The clipboard could not be read. Paste with Ctrl+V, or drop the file instead.",
+      "pasteEmpty": "The clipboard holds no text."
     },
     "machine": {
       "postSwitched": "Switched to {post}. Recalculate toolpaths to apply changes."
@@ -1118,7 +1286,7 @@
       "invalidCleared": "Invalid geometry cleared. Ready to regenerate.",
       "stageFailed": "{stage} failed: {error}",
       "staleParams": "Parameters changed after generation - regenerate before exporting.",
-      "postChangedIndexed": "Post-processor changed to {post}. Indexed 3+1 needs a rotary word in degrees - regenerate to re-check it.",
+      "postChanged": "Post-processor changed to {post}. Indexed 3+1 needs a rotary word in degrees - regenerate to re-check it.",
       "transformChanged": "Workspace transform changed - recalculate toolpaths before export.",
       "superseded": "Generation superseded by a newer request",
       "cancelled": "Generation cancelled - the operation was left ungenerated.",
@@ -1178,7 +1346,9 @@
     },
     "stock": {
       "noOriginTarget": "Nothing to place the origin on",
-      "nothingToFit": "Nothing to fit stock to"
+      "nothingToFit": "Nothing to fit stock to",
+      "removalFailed": "Material removal failed: {error}",
+      "carverStalls": "Carver {index} stalled twice at move {move}; its rows stay as they are"
     },
     "cutout": {
       "closed": "Cutout paths automatically closed.",
@@ -1221,7 +1391,8 @@
       "slotDropped": "Centerline slot dropped - set {missing} on the operation and regenerate.",
       "slotTooShort": "Centerline slot skipped - the generated path has fewer than two points.",
       "slotNoExit": "Centerline slot skipped - no exit point resolved from its contour.",
-      "tabsSkipped": "Tabs skipped on contours too short to hold them."
+      "tabsSkipped": "Tabs skipped on contours too short to hold them.",
+      "orderNotRefined": "Path order not fully optimized: {count} paths exceed the optimizer's limit of {max}."
     },
     "parser": {
       "invalidDecimal": "Invalid decimal coordinate: {value}",
@@ -1297,6 +1468,104 @@
           "other": "Found {count} 'use' elements. Symbol cloning is not yet supported."
         },
         "clipPaths": "SVG contains clip paths or masks which are not supported."
+      },
+      "gcode": {
+        "noMotion": "No motion found: the file holds no G-code moves.",
+        "unknownG": "Unknown G codes ignored: {codes}",
+        "unknownM": "Unknown M codes ignored: {codes}",
+        "severalWcs": "The program uses {count} work offsets (G54-G59.3); all are drawn from one origin.",
+        "blockDelete": {
+          "one": "1 block-delete line (/) run as written, line {line}",
+          "other": "{count} block-delete lines (/) run as written, first at line {line}"
+        },
+        "systemCommand": {
+          "one": "1 controller command ($) skipped, line {line}",
+          "other": "{count} controller commands ($) skipped, first at line {line}"
+        },
+        "unsupportedSyntax": {
+          "one": "1 line with parameters or expressions skipped, line {line}",
+          "other": "{count} lines with parameters or expressions skipped, first at line {line}"
+        },
+        "probe": {
+          "one": "1 probing move (G38) drawn to its target, line {line}: the real move stops at contact",
+          "other": "{count} probing moves (G38) drawn to their targets, first at line {line}: real moves stop at contact"
+        },
+        "splineAsLine": {
+          "one": "1 spline (G5) drawn straight to its end, line {line}",
+          "other": "{count} splines (G5) drawn straight to their ends, first at line {line}"
+        },
+        "cutterCompensation": {
+          "one": "Cutter compensation (G41/G42) at line {line}: the path is drawn as written, not offset by the tool radius",
+          "other": "Cutter compensation (G41/G42) turned on {count} times, first at line {line}: paths are drawn as written, not offset by the tool radius"
+        },
+        "cycleApproximate": {
+          "one": "1 back-boring or manual-retract cycle (G87/G88), line {line}: the hole is exact, the way out is an estimate",
+          "other": "{count} back-boring or manual-retract cycles (G87/G88), first at line {line}: the holes are exact, the ways out are estimates"
+        },
+        "cycleNoDepth": {
+          "one": "1 canned cycle with no depth skipped, line {line}",
+          "other": "{count} canned cycles with no depth skipped, first at line {line}"
+        },
+        "subprogram": {
+          "one": "1 subprogram call (M98/M99) not followed, line {line}",
+          "other": "{count} subprogram calls (M98/M99) not followed, first at line {line}"
+        },
+        "offsetTable": {
+          "one": "1 offset table write (G10) ignored, line {line}",
+          "other": "{count} offset table writes (G10) ignored, first at line {line}"
+        },
+        "secondRotary": {
+          "one": "1 block names a second rotary axis, ignored, line {line}",
+          "other": "{count} blocks name a second rotary axis, ignored, first at line {line}"
+        },
+        "machineMove": {
+          "one": "1 machine-frame move (G53, G28, G30), line {line}: its Z is drawn at the program's highest point until a move names Z again",
+          "other": "{count} machine-frame moves (G53, G28, G30), first at line {line}: Z is drawn at the program's highest point until a move names it again"
+        },
+        "machineXY": {
+          "one": "1 machine-frame move in X or Y, line {line}: where it ends depends on the machine's offsets",
+          "other": "{count} machine-frame moves in X or Y, first at line {line}: where they end depends on the machine's offsets"
+        },
+        "relativeAfterMachine": {
+          "one": "A relative move (G91) follows a machine-frame move at line {line}: the positions after it are estimates",
+          "other": "Relative moves (G91) follow machine-frame moves {count} times, first at line {line}: the positions after them are estimates"
+        },
+        "noMotionMode": {
+          "one": "Axis words before any motion word at line {line}: drawn as a rapid",
+          "other": "Axis words before any motion word, {count} blocks from line {line}: drawn as rapids"
+        },
+        "motionAfterCancel": {
+          "one": "1 block moves after G80 without a motion word, line {line}: an error on LinuxCNC and Grbl controls",
+          "other": "{count} blocks move after G80 without a motion word, first at line {line}: an error on LinuxCNC and Grbl controls"
+        },
+        "badArc": {
+          "one": "1 arc with no solution drawn straight, line {line}",
+          "other": "{count} arcs with no solution drawn straight, first at line {line}"
+        },
+        "arcRadiusMismatch": {
+          "one": "1 arc ends at a different radius than it starts, line {line}: drawn as a spiral",
+          "other": "{count} arcs end at a different radius than they start, first at line {line}: drawn as spirals"
+        },
+        "arcCenterAbsolute": "Arc centers only fit read as absolute (G90.1), from line {line}: read that way",
+        "arcCenterRelative": "Arc centers only fit read as relative (G91.1), from line {line}: read that way",
+        "recordIgnored": {
+          "one": "1 EasyCAM record could not be read, line {line}: what it says is guessed instead",
+          "other": "{count} EasyCAM records could not be read, first at line {line}: what they say is guessed instead"
+        },
+        "interpret": {
+          "spiralPass": {
+            "one": "1 pass descends as it goes round: read at its lowest depth",
+            "other": "{count} passes descend as they go round: read at their lowest depths"
+          },
+          "rotaryCuts": {
+            "one": "1 cut turns the rotary axis: kept as a 3D surface, not a contour",
+            "other": "{count} cuts turn the rotary axis: kept as 3D surfaces, not contours"
+          }
+        },
+        "toolByNote": {
+          "one": "The program never changes tools, but an operation note names a different one: drawn with that tool, changed by hand (line {line})",
+          "other": "The program never changes tools, but {count} operation notes name different ones: each drawn with its own tool, changed by hand (first at line {line})"
+        }
       },
       "noParser": "No parser registered for {file}",
       "errors": "{errors}",
@@ -1446,7 +1715,16 @@
     "valueInUnit": "{label} in {unit}",
     "notAvailable": "Not available yet",
     "lockedBy": "Set by {setup}",
-    "incompatible": "{label} (incompatible)"
+    "incompatible": "{label} (incompatible)",
+    "source": {
+      "user": "Edited",
+      "record": "From the file",
+      "note": "From comments",
+      "guess": "Guessed",
+      "fit": "Fitted",
+      "plan": "From the CAM plan",
+      "default": "Default"
+    }
   },
   "validation": {
     "mustBeNumber": "{field} must be a number",
@@ -1663,6 +1941,10 @@
       "label": "Multi-Tool Drilling",
       "help": "Assigns a strategy, a cutter and a tool number per row of the drill table. Each hole size and each slot size gets its own row."
     },
+    "drillPointComp": {
+      "label": "Tip Compensation",
+      "help": "Through holes only: drills deeper by the drill's point so the hole leaves the far face at full width. Uses the tool's point angle, or 118° when the tool has none."
+    },
     "drillStepOver": {
       "label": "Step Over",
       "help": "Percentage of the tool diameter to overlap on each concentric milling ring inside oversize holes."
@@ -1730,8 +2012,16 @@
       }
     },
     "grid": {
-      "label": "Grid",
+      "label": "Show Grid",
       "help": "Toggle the visibility of the canvas grid."
+    },
+    "showToolpaths": {
+      "label": "Show Toolpaths",
+      "help": "Draw the program's moves. The toggles under it pick which kinds."
+    },
+    "stockWireframe": {
+      "label": "Wireframe",
+      "help": "Draw the stock's triangles as green lines, unfilled, to see where the mesh spends them."
     },
     "indexDwell": {
       "help": "Pause after each index rotation, before the tool re-enters the material, so a belt-driven rotary can settle. Starts at the post-processor's value; servo or geared rotaries generally need none.",
@@ -1913,6 +2203,10 @@
     "lineNumberStep": {
       "label": "Line Number Step",
       "help": "Increment gap between consecutive line numbers (N words). A step of 10 outputs N10, N20, N30… leaving space to insert manual blocks at the machine controller."
+    },
+    "arcResolution": {
+      "label": "Arc Resolution",
+      "help": "This post has no arc commands, so arcs are written as short lines. Points per mm of arc: 10 puts one every 0.1 mm. Higher is smoother, lower makes smaller files. A full circle always gets at least 16."
     },
     "laserStepOver": {
       "label": "Step Over",
@@ -2330,7 +2624,8 @@
       "options": {
         "a-word": "Rotary word (A/B in degrees)",
         "a-linear": "Rotary word (A/B in arc mm)",
-        "wrapped-linear": "Axis replacement (Y carries arc length)"
+        "wrapped-linear": "Axis replacement (Y carries arc length)",
+        "off": "Drawn unwrapped"
       }
     },
     "rotaryStockShape": {
@@ -2523,6 +2818,18 @@
         "manual": "Manual (MTC)"
       }
     },
+    "synthetosWorkOffset": {
+      "label": "Work Offset",
+      "help": "The work coordinate system the program selects before the start block. Bantam Tools machines reserve G54: use G55.",
+      "options": {
+        "G54": "G54",
+        "G55": "G55",
+        "G56": "G56",
+        "G57": "G57",
+        "G58": "G58",
+        "G59": "G59"
+      }
+    },
     "fanucProgramNumber": {
       "label": "Program Number (O)"
     },
@@ -2561,11 +2868,11 @@
     "winpcAuxOutput": {
       "label": "Vacuum / Aux Output",
       "options": {
-        "none": "Not wired",
         "70": "Output 100 (M70 / M-70)",
         "71": "Output 101 (M71 / M-71)",
         "72": "Output 102 (M72 / M-72)",
-        "73": "Output 103 (M73 / M-73)"
+        "73": "Output 103 (M73 / M-73)",
+        "none": "Not wired"
       }
     },
     "patternType": {
@@ -2615,6 +2922,112 @@
         "vertical": "Vertical",
         "both": "Both Axes"
       }
+    },
+    "rapids": {
+      "label": "Rapids (G0)"
+    },
+    "feeds": {
+      "label": "Feeds (G1)"
+    },
+    "plunges": {
+      "label": "Plunges (G1 down in Z)"
+    },
+    "arcsCw": {
+      "label": "Clockwise Arcs (G2)"
+    },
+    "arcsCcw": {
+      "label": "Counter-clockwise Arcs (G3)"
+    },
+    "cycles": {
+      "label": "Canned Cycles (G73-G89)"
+    },
+    "machineMoves": {
+      "label": "Machine Frame (G53, G28, G30)"
+    },
+    "maxFeed": {
+      "label": "Max Feed",
+      "help": "The fastest the machine moves on a feed: no G1, G2 or G3 runs faster, whatever its F word."
+    },
+    "acceleration": {
+      "label": "Acceleration",
+      "help": "How fast the machine changes speed, as Grbl's $120-$122. 0 runs every move at its full feed rate from end to end."
+    },
+    "junctionDeviation": {
+      "label": "Junction Deviation",
+      "help": "How far a corner may round off at speed, as Grbl's $11: less slows corners more."
+    },
+    "lookahead": {
+      "label": "Look-ahead",
+      "help": "Blocks the controller plans ahead. 0 plans the whole program."
+    },
+    "dwellUnit": {
+      "label": "Dwell P Counts",
+      "help": "What a dwell's P word counts. Most controllers read seconds; Fanuc and its kin read milliseconds. Until you set it, a program from EasyCAM5000 says which it was written for.",
+      "options": {
+        "s": "Seconds",
+        "ms": "Milliseconds (Fanuc)"
+      }
+    },
+    "rotaryAxisZ": {
+      "label": "Axis Z Position",
+      "help": "Where the rotation axis sits in the program's Z: 0 when Z is measured from the axis, minus the blank radius when it is measured from the blank top."
+    },
+    "rotaryAxisOffset": {
+      "label": "Axis Offset",
+      "help": "Where the rotation axis sits across its length: its Y for an A axis, its X for a B axis."
+    },
+    "stockMinX": {
+      "label": "-X",
+      "help": "Stock past the cuts toward -X, in mm. Negative trims it into the cuts."
+    },
+    "stockMaxX": {
+      "label": "+X",
+      "help": "Stock past the cuts toward +X, in mm. Negative trims it into the cuts."
+    },
+    "stockMinY": {
+      "label": "-Y",
+      "help": "Stock past the cuts toward -Y, in mm. Negative trims it into the cuts."
+    },
+    "stockMaxY": {
+      "label": "+Y",
+      "help": "Stock past the cuts toward +Y, in mm. Negative trims it into the cuts."
+    },
+    "stockMinZ": {
+      "label": "-Z",
+      "help": "Stock under the deepest cut, in mm. Negative lifts the bottom into the cuts, so they go through."
+    },
+    "stockMaxZ": {
+      "label": "Z",
+      "help": "Stock over the top of the cuts, in mm: over Z0 when they go below it. Negative lowers the top into the cuts."
+    },
+    "stockMode": {
+      "label": "Stock Shown As",
+      "help": "Off skips material removal. See-through shows the cuts inside the stock.",
+      "options": {
+        "off": "Off",
+        "ghost": "See-through",
+        "solid": "Solid"
+      }
+    },
+    "stockMaterial": {
+      "label": "Stock Material",
+      "help": "How the stock looks. Auto picks PCB for a program EasyTrace5000 wrote. On a PCB a cut deeper than the 35 µm copper shows the FR-4 under it, so copper left where it should not be stands out.",
+      "options": {
+        "auto": "Auto",
+        "plain": "Plain",
+        "pcb": "PCB (copper on FR-4)",
+        "wood": "Wood",
+        "aluminium": "Aluminium"
+      }
+    },
+    "stockDetail": {
+      "label": "Stock Detail",
+      "help": "Finer stock shows smaller features, and takes more memory and time. High suits PCB isolation and can use about 400 MB.",
+      "options": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
     }
   },
   "units": {
@@ -2624,9 +3037,12 @@
     "DPI": "DPI",
     "lines/cm": "lines/cm",
     "lines/inch": "lines/inch",
+    "points/mm": "points/mm",
     "mm": "mm",
     "mm/min": "mm/min",
     "mm/s": "mm/s",
+    "mm/s²": "mm/s²",
+    "blocks": "blocks",
     "RPM": "RPM",
     "s": "s",
     "steps/mm": "steps/mm",
@@ -2643,7 +3059,9 @@
     "shift": "Shift",
     "delete": "Delete",
     "escape": "Esc",
-    "home": "Home"
+    "home": "Home",
+    "space": "Space",
+    "end": "End"
   },
   "tools": {
     "names": {
@@ -2655,6 +3073,15 @@
       "vbit": "{angle:°} V-Bit {tipDiameter:mm} Tip",
       "taperedBall": "{tipDiameter:mm} Tapered Ball ({halfAngle:°}/side)",
       "withHolder": "{name} + {holderDiameter:mm} Holder"
+    },
+    "types": {
+      "flat": "Flat End Mill",
+      "ball": "Ball Nose End Mill",
+      "bull": "Bull Nose End Mill",
+      "corn": "Corn Teeth Cutter",
+      "drill": "Drill",
+      "vbit": "V-Bit",
+      "taperedBall": "Tapered Ball"
     },
     "validation": {
       "notLibrary": "Not a tool library: there is no \"tools\" list",
@@ -2718,70 +3145,6 @@
     "rotary-pawn": "Round relief - Viking By Printical (mod)"
   },
   "output": {
-    "gcode": {
-      "comments": {
-        "header": "G-code generated by {app}",
-        "date": "Date: {date}",
-        "processor": "Processor: {processor}",
-        "processorCustom": "Processor: {processor} (custom file)",
-        "separator": "---",
-        "operationCount": "Operations: {count}",
-        "operationEntry": "- {type}: {file}",
-        "initialTool": "Initial tool: {name}",
-        "toolChange": "Tool change: {name}",
-        "toolDiameter": "Diameter: {diameter:mm}",
-        "toolChangePause": "Tool change pause - press cycle start",
-        "toolLengthComp": "Tool length compensation",
-        "toolLengthCancel": "Cancel tool length offset",
-        "retractSafeZ": "Retract to Safe Z",
-        "parkClearance": "Park at clearance position",
-        "spindleStart": "Spindle Start",
-        "spindleStop": "Spindle Stop",
-        "spindleDwell": "Wait for spindle",
-        "coolantFlood": "Flood coolant on",
-        "coolantMist": "Mist coolant on",
-        "coolantOff": "Coolant off",
-        "vacuumOn": "Vacuum on",
-        "vacuumOff": "Vacuum off",
-        "inverseTimeOn": "Inverse time feed mode",
-        "inverseTimeOff": "Units per minute feed mode",
-        "makera": {
-          "autoToolChange": "Auto tool change",
-          "mtcClearance": "Move to tool change clearance",
-          "mtcRelease": "Paused. Press Play to release collet.",
-          "mtcInsert": "Paused. Insert tool and press Play to close.",
-          "mtcCalibState": "Set memory state for calibration",
-          "mtcCalibRun": "Execute Tool Length Calibration"
-        },
-        "fanuc": {
-          "rotaryUnwind": "Home rotary axis",
-          "rotaryZero": "Zero rotary in place"
-        },
-        "winpcnc": {
-          "zConvention": "Z convention: Z+ up, negative Z into the stock"
-        },
-        "rotaryIndexed": "4th axis (indexed 3+1): {word} in absolute degrees - face positions [{faces}]",
-        "rotaryIndexedZero": "Z zero: ROTARY CENTERLINE - Z is the tool-tip radius from the axis; touch off a face top and lower Z0 by the apothem (face top at Z{apothem}). Y zero: ROTARY CENTERLINE",
-        "rotaryUnitsArc": "mm of arc",
-        "rotaryUnitsDegrees": "degrees",
-        "rotaryWrapped": "4th axis: {word} in {units}, accumulated (no rewind)",
-        "rotaryWrappedZero": "Z zero: ROTARY CENTERLINE - Z is tool radius; blank surface at Z{radius}",
-        "rotaryAbsoluteZero": "Z zero: MACHINE Z0 (absolute) - rotation centerline at Z{height}",
-        "verbose": {
-          "tool": "Tool T{number}: {name}, {diameter:mm}",
-          "toolUnnamed": "Tool T{number}: {diameter:mm}",
-          "feeds": "Feed {feed} mm/min, plunge {plunge} mm/min, spindle {spindle} RPM",
-          "depth": "Depth {depth:mm}, {step:mm} per pass",
-          "depthOnce": "Depth {depth:mm} in one pass",
-          "stepOver": "Stepover {stepOver:%}",
-          "deepest": "Deepest Z {z:mm}",
-          "drillRow": "Holes {size:mm}: T{number}, {diameter:mm}",
-          "slotRow": "Slots {size:mm}: T{number}, {diameter:mm}",
-          "roughStepover": "Roughing stepover {stepOver:mm}",
-          "finishStepover": "Finishing stepover {stepOver:mm}"
-        }
-      }
-    },
     "svg": {
       "header": "{app} SVG Export",
       "date": "Date: {date}",
@@ -2820,6 +3183,7 @@
       "added": "{file}: {items} added.",
       "item": "{kind} {name}",
       "itemReplacing": "{kind} {name} (replacing {previous})",
+      "itemReplaced": "{kind} {name} (updated)",
       "refused": "{file} was not added:",
       "importFailed": "Custom files could not be checked: {error}",
       "where": {
@@ -2858,6 +3222,7 @@
       "registerFailed": "The file could not be put in use: {error}",
       "checkFailed": "The file could not be checked: {error}",
       "noTools": "No tool in the library passed the checks.",
+      "notInApp": "{kind} files are not used in this app.",
       "tools": "Not a tool library this app reads: {reason}",
       "const": "{path} must be {expected}.",
       "enum": "{path} must be one of {expected}.",
@@ -2867,7 +3232,7 @@
       "pattern": {
         "default": "{path} ('{value}') does not have the expected form.",
         "id": "{path} ('{value}') must be 2 to 32 lowercase letters, digits or dashes, starting with a letter.",
-        "hex": "{path} ('{value}') must be a 6-digit hex colour such as #1a2b3c.",
+        "hex": "{path} ('{value}') must be a 6-digit hex color such as #1a2b3c.",
         "gcode": "{path} may hold printable ASCII and line breaks only.",
         "fileExtension": "{path} ('{value}') must be a dot and up to 5 letters or digits, such as .nc.",
         "mWord": "{path} ('{value}') must be an M word such as M3."
@@ -2888,7 +3253,7 @@
         "duplicate": "{path} declares {name} a second time."
       },
       "format": {
-        "color": "{path} ('{value}') is not a CSS colour.",
+        "color": "{path} ('{value}') is not a CSS color.",
         "cssValue": "{path} may not load anything: no url(), image-set(), image(), element(), @import or expression().",
         "declaredProperty": "{path}: '{value}' is not a token css/base.css declares.",
         "locale": "{path} ('{value}') is not a language tag; use one such as pt-BR or de-x-test.",
@@ -2899,15 +3264,15 @@
       "reference": {
         "unavailable": "The shipped theme to compare against could not be loaded: {error}",
         "missing": {
-          "one": "{path} lacks {count} colour the shipped themes declare: {keys}",
-          "other": "{path} lacks {count} colours the shipped themes declare: {keys}"
+          "one": "{path} lacks {count} color the shipped themes declare: {keys}",
+          "other": "{path} lacks {count} colors the shipped themes declare: {keys}"
         },
         "extra": {
-          "one": "{path} declares {count} colour the shipped themes do not: {keys}",
-          "other": "{path} declares {count} colours the shipped themes do not: {keys}"
+          "one": "{path} declares {count} color the shipped themes do not: {keys}",
+          "other": "{path} declares {count} colors the shipped themes do not: {keys}"
         },
-        "hex": "{path} ('{value}') must be a 6-digit hex colour, as in the shipped themes.",
-        "colorFunction": "{path} ('{value}') must be an rgb() or hsl() colour, as in the shipped themes."
+        "hex": "{path} ('{value}') must be a 6-digit hex color, as in the shipped themes.",
+        "colorFunction": "{path} ('{value}') must be an rgb() or hsl() color, as in the shipped themes."
       },
       "language": {
         "plural": "{path} must be text, or plural forms (zero, one, two, few, many, other) with other among them.",
@@ -2950,8 +3315,12 @@
     "easytrace5000": {
       "app": {
         "title": "{app} - Browser CAM for PCB Milling and Laser",
-        "toolbar": { "title": "{app} - PCB CAM Workspace" },
-        "sidebars": { "left": "Operations" }
+        "toolbar": {
+          "title": "{app} - PCB CAM Workspace"
+        },
+        "sidebars": {
+          "left": "Operations"
+        }
       },
       "modals": {
         "welcome": {
@@ -2980,8 +3349,12 @@
     "easyshape5000": {
       "app": {
         "title": "{app} - Browser CAM for CNC Routers",
-        "toolbar": { "title": "{app} - CNC Router CAM Workspace" },
-        "sidebars": { "left": "Scene & Operations" }
+        "toolbar": {
+          "title": "{app} - CNC Router CAM Workspace"
+        },
+        "sidebars": {
+          "left": "Scene & Operations"
+        }
       },
       "modals": {
         "welcome": {
@@ -3004,6 +3377,57 @@
           "subtitle": "Load vector or mesh design files",
           "dropIntro": "Drop your design file below to begin:",
           "hint": "Note: You can also drag files directly onto the workspace canvas. Open <strong>Stock Setup</strong> in the right sidebar to configure your material size."
+        }
+      }
+    },
+    "easyview5000": {
+      "app": {
+        "title": "{app} - G-code Viewer and Simulator",
+        "toolbar": {
+          "title": "{app} - G-code Viewer and Simulator",
+          "openFiles": "Open G-code…"
+        },
+        "sidebars": {
+          "left": "Program"
+        },
+        "skipToCanvas": "Skip to the 3D view"
+      },
+      "status": {
+        "ready": "Ready - Open G-code to begin",
+        "logHintViz": "Toggle move types and verbose debug messages in the Viz Panel."
+      },
+      "modals": {
+        "welcome": {
+          "tagline": "A G-code viewer and simulator, right in your browser.",
+          "sibling": "Also in the EasyCAM5000 suite: <trace/>, for PCB fabrication, and <shape/>, for general CNC routing.",
+          "intro": "Plays a program back move by move: every rapid, feed, arc and canned cycle as the machine runs it, from the start position to the last line, with the stock cut by each tool.",
+          "program": "G-code Program",
+          "programAria": "Open G-code files. Click or drag files here.",
+          "paste": "Or paste G-code here",
+          "pasteAria": "Paste G-code here to open it"
+        },
+        "help": {
+          "title": "Viewer & Keyboard Shortcuts",
+          "a11y": {
+            "tree": "<strong>Program:</strong> Left sidebar (files and program lines)"
+          }
+        }
+      },
+      "panels": {
+        "stock": {
+          "fit": "Fit to Program",
+          "fitTip": "Size the stock round the cuts and the widest tool."
+        }
+      },
+      "params": {
+        "rotaryRoute": {
+          "help": "How this program drives the 4th axis: an A or B word in degrees or in millimeters of arc, or Y carrying the arc length, for a rotary wired to the Y driver. Drawn unwrapped shows the moves flat, as the file gives them."
+        },
+        "rotaryAxis": {
+          "help": "Which machine axis the part turns about: X for an A word, Y for a B word."
+        },
+        "rotaryBlankDiameter": {
+          "help": "Outside diameter of the blank around the rotary axis. Leave empty to size it to the program's widest cut."
         }
       }
     }

@@ -22,21 +22,33 @@ DirectorySlash On
 RewriteRule ^app(\.html)?/?$           /easytrace5000/ [R=301,L]
 RewriteRule ^cnc(\.html)?/?$           /easytrace5000/doc/cnc [R=301,L]
 RewriteRule ^laser(\.html)?/?$         /easytrace5000/doc/laser [R=301,L]
-RewriteRule ^doc/?$                    /easytrace5000/doc/ [R=301,L]
+RewriteRule ^doc(/index(\.html)?)?/?$  /easytrace5000/doc/ [R=301,L]
 RewriteRule ^doc/([^/.]+?)(\.html)?/?$ /easytrace5000/doc/$1 [R=301,L]
 
-# CLEAN INDEX.HTML -> TRAILING SLASH /
-RewriteCond %{THE_REQUEST} \s/+([^\s?]*/)?index\.html[\s?] [NC]
+# /404 AND /404.html ANSWER 404, NOT 200
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteRule ^404(\.html)?/?$ - [R=404,L]
+
+# CLEAN /index, /index.html, /sub/index, /sub/index.html -> / or /sub/
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteCond %{THE_REQUEST} \s/+((?:[^\s?]+/)?)index(?:\.html)?/?[\s?] [NC]
 RewriteRule ^ /%1 [R=301,L]
 
 # .HTML EXTENSION (Single-hop redirect for direct hits, query-safe)
-RewriteCond %{THE_REQUEST} \s/+([^\s?]+)\.html[\s?] [NC]
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteCond %{THE_REQUEST} \s/+([^\s?]+?)\.html/?[\s?] [NC]
 RewriteRule ^ /%1 [R=301,L]
+
+# NO TRAILING SLASH ON A PAGE THAT IS A FILE (/doc/cnc/ -> /doc/cnc)
+RewriteCond %{ENV:REDIRECT_STATUS} ^$
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{DOCUMENT_ROOT}/$1.html -f
+RewriteRule ^(.+)/$ /$1 [R=301,L]
 
 # INTERNAL REWRITE (Extensionless URL -> .html file)
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteCond %{DOCUMENT_ROOT}/$1.html -f
-RewriteRule ^(.+?)/?$ $1.html [L]
+RewriteRule ^(.*[^/])$ $1.html [L]
 
 # MIME TYPES
 AddDefaultCharset UTF-8
@@ -50,15 +62,24 @@ AddType font/woff .woff
 AddType font/woff2 .woff2
 
 # COMPRESSION
-AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json application/wasm image/svg+xml
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json application/wasm application/xml text/xml image/svg+xml
+</IfModule>
 
 # SECURITY HEADERS & SUBDOMAIN ISOLATION
 <IfModule mod_headers.c>
-  Header set X-Content-Type-Options "nosniff"
+  Header always set X-Content-Type-Options "nosniff"
   Header set X-Frame-Options "SAMEORIGIN"
   Header set X-XSS-Protection "1; mode=block"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Strict-Transport-Security "max-age=31536000"
+  Header unset Content-Security-Policy
+
+  # XML sitemaps stay out of search results; crawlers still read and follow them
+  <FilesMatch "^sitemap.*\.xml$">
+    Header set X-Robots-Tag "noindex, follow"
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
 
   # HTML, code, and language definitions: revalidate immediately
   <FilesMatch "\.(html|css|js|mjs|json|webmanifest|wasm)$">

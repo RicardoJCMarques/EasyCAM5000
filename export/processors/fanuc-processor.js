@@ -166,15 +166,17 @@
       // rotaryWordUsed, not rotaryAxisWord: the latter is per-plan and
       // is null by the time the footer runs (the trailing retract plan
       // carries no rotary metadata).
+      lines.push('G90');
       const word = this.rotaryWordUsed;
       const unwind = options.fanucRotaryUnwind;
-      if (word && unwind !== 'none' && this.currentPosition.a) {
-        lines.push(unwind === 'g28'
-          ? this.appendComment(`G28 ${word}0.`, 'comments.fanuc.rotaryUnwind', options)
-          : this.appendComment(`G92 ${word}0.`, 'comments.fanuc.rotaryZero', options));
-        this.currentPosition.a = 0;
+      if (word && unwind !== 'none' && this.currentPosition.a != null) {
+        if (unwind === 'g28') {
+          lines.push(this.appendComment(`G28 ${word}0.`, 'comments.fanuc.rotaryUnwind', options));
+          this.currentPosition.a = 0;
+        } else {
+          lines.push(...this.rotaryReturn(options, { skipZ: true }));
+        }
       }
-      lines.push('G90');
       if (endCode.trim()) lines.push(endCode);
       lines.push(...this.programEnd(endCode), '%');
       return lines.join('\n');

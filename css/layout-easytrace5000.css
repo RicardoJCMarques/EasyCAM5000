@@ -157,6 +157,7 @@
   cursor: pointer;
   border-radius: var(--radius);
   min-height: var(--touch-target-compact);
+  transition: box-shadow 0.2s ease;
 }
 
 .file-node-content:hover {

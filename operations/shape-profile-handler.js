@@ -20,6 +20,11 @@
   const ROOT = globalThis;
 
   class ShapeProfileHandler extends OffsetOperationHandler {
+    // A profile through-cuts: holes before their outer contour.
+    getToolpathPolicy() {
+      return { staydownPartition: 'shape', insideFirst: true };
+    }
+
     // Orchestration
     async orchestrateGeneration(operation, params, core, options = {}) {
       const token = this.beginRun(operation, options, core);

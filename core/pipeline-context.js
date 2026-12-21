@@ -17,15 +17,15 @@
  * new GeometryTranslator(this) / new MachineProcessor(this).
  *
  * Core surface consumed (the whole contract - nothing else is read):
- *  core.settings          machine / gcode / laser / processorSettings
- *  core.scene             transform, getWorkspaceMatrix(), windingFlipped()
- *  core.toolLibrary       getTool()
- *  core.gcodeGenerator    getProcessorInfo(), getProcessor()
- *  core.operations        list, for the "all export-ready" default
+ *  core.settings  machine / gcode / laser / processorSettings
+ *  core.scene  transform, getWorkspaceMatrix(), windingFlipped()
+ *  core.toolLibrary  getTool()
+ *  core.gcodeGenerator  getProcessorInfo(), getProcessor()
+ *  core.operations  list, for the "all export-ready" default
  *  core.store.getOperation(id)
  *  core.isExportReady(op)
  *  core.isLaserOperation(op)
- *  core.handlers / core.getHandler(type)   toolpath policy only
+ *  core.handlers / core.getHandler(type)  toolpath policy only
  */
 
 (function() {
@@ -35,7 +35,6 @@
   const C = ROOT.CAMConfig.constants;
   const D = ROOT.CAMConfig.defaults;
   const EPSILON = C.precision.epsilon;
-  const debugState = D.debug;
 
   class PipelineContextBuilder {
     constructor(core) {
@@ -45,6 +44,49 @@
     // ────────────────────────────────────────────────────────────────────
     // Tooling
     // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * The tool an operation cuts with: the library tool, with the operation's own values in
+     * place of the geometry they override - the inverse of ParameterStore.toolValues, over the
+     * parameters the operation's type declares. A tip shape that names another type changes
+     * the type.
+     * @param {Object} record - the library tool
+     * @param {string} opType
+     * @param {Object} params - the operation's values
+     * @returns {{type: string, geometry: Object}}
+     */
+    toolSnapshot(record, opType, params) {
+      const T = ToolProfile.TYPES;
+      const definitions = this.core.appProfile?.parameters ?? {};
+      const value = name => {
+        const def = definitions[name];
+        const declared = def != null && (def.operationTypes == null || [].concat(def.operationTypes).includes(opType));
+        return declared && params[name] != null ? params[name] : undefined;
+      };
+      let type = record.type;
+      let geometry = { ...record.geometry };
+      const shape = value('reliefToolShape') ?? value('rotaryToolShape');
+      if (shape && shape !== T[type].fieldShape) {
+        type = Object.keys(T).find(key => T[key].fieldShape === shape) ?? type;
+        const fields = new Set([...T[type].required, ...T[type].optional]);
+        geometry = Object.fromEntries(Object.entries(geometry).filter(([field]) => fields.has(field)));
+      }
+      const spec = T[type];
+      const diameter = value('toolDiameter');
+      if (diameter > 0) {
+        // Where the operation sizes by it, a tapered bit's field holds the width it engraves
+        const effective = spec.tapered && this.core.registry?.toolSizingFor(opType) === 'effective';
+        geometry[effective ? 'effectiveDiameter' : 'diameter'] = diameter;
+      }
+      const tipRadius = value('vbitTipRadius');
+      if (tipRadius >= 0 && spec.required.includes('tipDiameter')) geometry.tipDiameter = 2 * tipRadius;
+      const angle = value('vbitAngle');
+      if (angle > 0 && spec.angle === 'angle') geometry.angle = angle;
+      else if (angle > 0 && spec.angle === 'halfAngle') geometry.halfAngle = angle / 2;
+      const corner = value('reliefCornerRadius') ?? value('rotaryCornerRadius');
+      if (corner >= 0 && type === 'bull') geometry.cornerRadius = corner;
+      return { type, geometry };
+    }
 
     /**
      * Resolves the tool descriptor for one operation. The T number is the
@@ -82,6 +124,8 @@
         },
         cutsWithOwnTool: true
       };
+      // The tool as the operation cuts with it: the job notes record it, fromPlans reads it
+      if (record) Object.assign(descriptor, this.toolSnapshot(record, operation.type, params));
       // Multi-tool drilling: generation is refused until every active row
       // has its own cutter and T number, so the operation's tool cuts
       // nothing. drillMap is keyed by DrillHandler.rowKey, like the table.
@@ -404,26 +448,65 @@
 
     /**
      * Depth ladders for the drill rows that override depth-per-pass or
-     * multi-depth. Built here because calculateDepthLevels is the only
-     * ladder in the app and a second copy in the translator would drift.
-     * Returns null when no row overrides, so the common case allocates
-     * nothing.
+     * multi-depth, or that go deeper for a pointed cutter. Built here because
+     * calculateDepthLevels is the only ladder in the app and a second copy in
+     * the translator would drift. Returns null when no row needs one, so the
+     * common case allocates nothing.
      */
     buildDrillDepthLevels(operation, params, depthPerPass, multiDepth, surfaceZ) {
-      if (!params?.drillMultiTool) return null;
+      if (!DrillHandler.isMultiTool(params)) return null;
       const rows = operation.drillTable?.rows;
       if (!rows) return null;
-
+      const handler = this.core.getHandler('drill');
       let levels = null;
       for (const [key, row] of Object.entries(rows)) {
         const step = row.mill?.depthPerPass;
         const multi = row.mill?.multiDepth;
-        if (step != null || multi != null) {
+        const point = this.drillPointDepth(params, handler.resolveDrillRow(row, params, key));
+        if (step != null || multi != null || point > 0) {
           if (!levels) levels = {};
-          levels[key] = this.calculateDepthLevels(params.cutDepth, step ?? depthPerPass, multi ?? multiDepth, surfaceZ);
+          levels[key] = this.calculateDepthLevels(Math.abs(params.cutDepth) + point, step ?? depthPerPass, multi ?? multiDepth, surfaceZ);
         }
       }
       return levels;
+    }
+
+    /**
+     * How much deeper than its cut depth a drill row's cutter goes: its point, where the cut
+     * reaches the stock's bottom; 0 for a blind hole, for a cutter that cuts its full width at
+     * the tip, and for a single-tool operation with Tip Compensation off. The library tool
+     * decides; a row with none is taken for a drill when it pecks.
+     * @param {Object} params - the operation's parameters
+     * @param {Object} entry - DrillHandler.resolveDrillRow's answer
+     * @returns {number} mm
+     */
+    drillPointDepth(params, entry) {
+      // TODO(drill-point): multi-tool rows always compensate when pointAngle has a value; give the drill table a per-row switch
+      const multiTool = DrillHandler.isMultiTool(params);
+      if (!multiTool && !params.drillPointComp) return 0;
+      const thickness = this.core.settings.machine.stock.thickness;
+      if (!(thickness > 0) || Math.abs(params.cutDepth) < thickness - EPSILON) return 0;
+      const record = entry.tool.id ? this.core.toolLibrary.getTool(entry.tool.id) : null;
+      const geometry = { ...(record?.geometry || {}), diameter: entry.toolDiameter };
+      // In single-tool mode, checking Tip Compensation asserts a pointed tool even on a flat/unlisted cutter
+      const type = multiTool ? (record?.type ?? entry.tool.type) : 'drill';
+      return ToolProfile.pointLength({ type, geometry });
+    }
+
+    /**
+     * The deepest a drill operation's cutters go past its cut depth: its own
+     * cutter's point, or in multi-tool mode the deepest row's.
+     * @returns {number} mm
+     */
+    drillPointReach(operation, params) {
+      const handler = this.core.getHandler('drill');
+      if (!DrillHandler.isMultiTool(params)) return this.drillPointDepth(params, handler.resolveDrillRow(null, params, null));
+      let deepest = 0;
+      for (const [key, row] of Object.entries(operation.drillTable?.rows ?? {})) {
+        if (row.strategy === 'skip') continue;
+        deepest = Math.max(deepest, this.drillPointDepth(params, handler.resolveDrillRow(row, params, key)));
+      }
+      return deepest;
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -569,6 +652,7 @@
             id: t.id,
             name: t.name,
             type: t.type,
+            geometry: t.geometry ?? null,
             diameter: params.toolDiameter,
             spindleSpeed: params.spindleSpeed,
             spindleDwell: params.spindleDwell,
@@ -658,8 +742,7 @@
           // A property of the rotary HARDWARE (belt vs geared/servo with
           // a brake): the setup states a value and the operator may
           // change it, because one controller drives both kinds.
-          indexDwell: gcode.indexDwell,
-          continuous: rotaryCaps.continuous,
+          indexDwell: gcode.indexDwell
         }
       };
 
@@ -668,16 +751,19 @@
       // (Roland's 2.5D drill step) reaches every pass.
       core.gcodeGenerator.getProcessor(gcode.postProcessor).prepareContext(context, operation);
       const { depthPerPass, multiDepth } = context.strategy;
-      context.computed.depthLevels = this.calculateDepthLevels(params.cutDepth, depthPerPass, multiDepth, surfaceZ);
+      // A pointed drill goes past a through cut by its point, so the hole leaves the far face full
+      // size: per row in multi-tool mode, the operation's own cutter otherwise
+      const point = isDrill && !DrillHandler.isMultiTool(params)
+        ? this.drillPointDepth(params, core.getHandler('drill').resolveDrillRow(null, params, null))
+        : 0;
+      context.computed.depthLevels = this.calculateDepthLevels(Math.abs(params.cutDepth) + point, depthPerPass, multiDepth, surfaceZ);
       context.computed.drillDepthLevels = this.buildDrillDepthLevels(operation, params, depthPerPass, multiDepth, surfaceZ);
       Object.freeze(context);
       return context;
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      if (data) console.log(`[PipelineContext] ${message}`, data);
-      else console.log(`[PipelineContext] ${message}`);
+      DebugLog.log('PipelineContextBuilder', message, data);
     }
   }
 

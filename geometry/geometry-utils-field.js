@@ -8,11 +8,9 @@
  *                                 coverage mask, and bilinear sampling.
  *                                 Coordinate mapping (world mm / developed
  *                                 arc) stays in the subclasses.
- *
  *              createFieldView  - the sampler contract FieldPaths rasters
  *                                 against. Decouples the raster engine
  *                                 from any concrete container.
- *
  *              FieldCompensator - tool-tip dilation (gouge protection).
  *                                 planar() generalizes the kernel that
  *                                 lived in ReliefGenerator.compensate();
@@ -24,7 +22,6 @@
  *              indexed setup owns only the cells its view direction can
  *              see, so multi-setup (undercut) jobs mask per setup instead
  *              of forking the engine.
- *
  *              No DOM, guarded CAMConfig access - Web Worker loadable.
  * @author      Eltryus - Ricardo Marques
  * @copyright   2025-2026 Eltryus - Ricardo Marques
@@ -50,10 +47,10 @@
      * @param {number} rows
      * @param {Object} [options]
      * @param {boolean} [options.wrapRows=false] - rows are periodic
-     *        (CylMap θ axis). Columns always clamp.
+     *  (CylMap θ axis). Columns always clamp.
      * @param {boolean} [options.withMask=false] - allocate coverage
-     *        mask (1 = model covers this cell). Absent mask means
-     *        "fully covered".
+     *  mask (1 = model covers this cell). Absent mask means
+     *  "fully covered".
      */
     constructor(cols, rows, options = {}) {
       if (!(cols >= 2) || !(rows >= 2)) throw new Error(`ScalarField: degenerate grid ${cols}x${rows}`);
@@ -122,7 +119,6 @@
 
   // ────────────────────────────────────────────────────────────────────
   // FieldView - the contract FieldPaths rasters against.
-  //
   // REQUIRED spec members:
   //  cols, rows          - grid dimensions
   //  get(ic, ir)         - compensated value at integer cell
@@ -130,7 +126,6 @@
   //  rowCoord(ir)        - output-space Y for a row index (developed
   //                        arc length for cylindrical views)
   //  cellCol, cellRow    - output-space size of one cell in each axis
-  //
   // OPTIONAL:
   //  wrapRows            - rows periodic (default false)
   //  covered(ic, ir)     - coverage predicate (default: always true)
@@ -140,7 +135,6 @@
   //                        (relief: identity; rotary: v - refRadius).
   //  sampleIndex(fc, fr) - bilinear at fractional indices (default
   //                        built from get(); required by spiralFinish)
-  //
   // colCoord/rowCoord MUST be affine in the index: spiralFinish
   // extrapolates rowCoord beyond rows for the unwound helix, and
   // fractional column indices are passed straight through.
@@ -178,7 +172,6 @@
   // FieldCompensator - tool-tip dilation (gouge protection)
   //  tipVal(p) = max over neighbors q within kernelRadius of
   //              [ value(q) - h(d(p,q)) ]
-  //
   // planar():      d = Euclidean grid distance; h comes from
   //                ToolProfile, so any tool shape works.
   // cylindrical(): the part rotates under a radial tool. For a
@@ -188,19 +181,16 @@
   //                Running the planar kernel on the developed grid
   //                substitutes arc for chord and drops the cosΔθ term -
   //                conservative but wrong at small radii, so don't.
-  //
   // Coarse lattice: the dilated surface's curvature is bounded by the
   // tool, so it can be EVALUATED on a lattice of L cells and bilinearly
   // upsampled while the input stays full resolution (the kernel still
   // scans every fine cell, so thin tall features are never missed).
   // Max undershoot ≈ (L·cell)² / (8·kernelRadius). suggestLattice()
-  // picks L for a target error. TODO(perf): the remaining upgrade path
+  // picks L for a target error. TODO(perf) - the remaining upgrade path
   // is 1D max-plus decomposition per angular offset (monotone stack).
-  //
   // Mask semantics: uncovered neighbors are skipped (no material there
   // constrains the tool); a cell with zero covered neighbors falls back
   // to its own input value.
-  //
   // Roughing note: with roughStock ≥ ~0.3mm a cheap flat profile over
   // the raw field is a valid conservative stand-in; only the finishing
   // pass needs the exact profile.
@@ -210,14 +200,14 @@
      * @param {Float32Array} values - input field (cut depths / heights)
      * @param {Object} o
      * @param {number} o.cols, o.rows
-     * @param {number} o.cellSize        - mm per cell (square cells)
-     * @param {Object} o.profile        - ToolProfile.make() result
-     * @param {Uint8Array} [o.mask]     - coverage mask
+     * @param {number} o.cellSize - mm per cell (square cells)
+     * @param {Object} o.profile - ToolProfile.make() result
+     * @param {Uint8Array} [o.mask] - coverage mask
      * @param {boolean} [o.wrapRows=false]
-     * @param {number} [o.lattice=0]    - evaluation lattice in cells;
-     *                                    ≤1 = exact per-cell
+     * @param {number} [o.lattice=0] - evaluation lattice in cells;
+     *  ≤1 = exact per-cell
      * @returns {Float32Array} compensated field (input returned
-     *          unchanged when the kernel is sub-cell)
+     *  unchanged when the kernel is sub-cell)
      */
     planar(values, o) {
       const { cols, rows, cellSize, profile } = o;
@@ -226,9 +216,7 @@
       const radius = profile.kernelRadius;
       const rCells = Math.ceil(radius / cellSize);
       if (rCells <= 0) return values;
-
       const t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
-
       // Kernel taps as parallel typed arrays, sorted by adj
       // DESCENDING (adj = -h(d): center first, rim last). Enables
       // an EXACT early exit in evalCell: taps are visited in
@@ -253,42 +241,34 @@
       for (let k = 0; k < nTaps; k++) {
         tdx[k] = raw[k][0]; tdy[k] = raw[k][1]; tadj[k] = raw[k][2];
       }
-
       // Upper bound for the early exit. A superset max (mask
       // ignored) is still a valid bound - just slightly less tight.
       let vMax = -Infinity;
       for (let i = 0; i < values.length; i++) {
         if (values[i] > vMax) vMax = values[i];
       }
-
       const lastRow = rows - 1, lastCol = cols - 1;
       const evalCell = (ix, iy) => {
         let best = -Infinity;
         for (let k = 0; k < nTaps; k++) {
           if (vMax + tadj[k] <= best) break;  // no remaining tap can win
           const nx = ix + tdx[k];
-
           // If the tool overhangs the grid, assume it hits nothing (empty space)
           if (nx < 0 || nx > lastCol) continue;
-
           let ny = iy + tdy[k];
           if (wrapRows) {
             ny %= rows; if (ny < 0) ny += rows;
           } else {
             if (ny < 0 || ny > lastRow) continue;
           }
-
           const idx = ny * cols + nx;
           if (mask && mask[idx] === 0) continue;
-
           const v = values[idx] + tadj[k];
           if (v > best) best = v;
         }
         return (best === -Infinity) ? values[iy * cols + ix] : best;
       };
-
       const out = this._evaluate(cols, rows, wrapRows, o.lattice | 0, evalCell, ' planar', o.onProgress);
-
       if (debugState.enabled) {
         console.log(`[FieldCompensator] planar ${cols}x${rows} ` +
           `(${profile.describe()}, ${nTaps} taps` +
@@ -301,14 +281,14 @@
     /**
      * @param {Float32Array} radii - part radius per (col=axial, row=θ)
      * @param {Object} o
-     * @param {number} o.cols, o.rows  - rows are PERIODIC
-     * @param {number} o.cellX         - mm per axial cell
-     * @param {number} o.dTheta        - radians per angular cell
-     * @param {Object} o.profile       - ToolProfile.make() result
-     * @param {number} o.floorRadius   - smallest radius material can
-     *        reach (refRadius - totalDepth). Bounds the θ kernel
-     *        window; the caller validates floorRadius ≥ some sane
-     *        minimum before getting here.
+     * @param {number} o.cols, o.rows - rows are PERIODIC
+     * @param {number} o.cellX - mm per axial cell
+     * @param {number} o.dTheta - radians per angular cell
+     * @param {Object} o.profile - ToolProfile.make() result
+     * @param {number} o.floorRadius - smallest radius material can
+     *  reach (refRadius - totalDepth). Bounds the θ kernel window;
+     *  the caller validates floorRadius ≥ some sane minimum before
+     *  getting here.
      * @param {Uint8Array} [o.mask]
      * @param {number} [o.lattice=0]
      * @returns {Float32Array} compensated tip radius per cell
@@ -318,9 +298,7 @@
       const mask = o.mask || null;
       const rt = profile.kernelRadius;
       if (!(rt > 0)) return radii;
-
       const t0 = (typeof performance !== 'undefined') ? performance.now() : 0;
-
       const kx = Math.ceil(rt / cellX);
       // Worst-case angular reach: a neighbor at radius Rn is laterally
       // within rt only while Rn·sinΔθ ≤ rt; the deepest material sits
@@ -328,7 +306,6 @@
       const floorR = Math.max(o.floorRadius ?? 0, 1e-6);
       const sinArg = Math.min(1, rt / floorR);
       const ktMax = Math.min(Math.ceil(Math.asin(sinArg) / dTheta), rows >> 1);
-
       if (debugState.enabled) {
         console.log(`[FieldCompensator] cylindrical start: ${cols}x${rows}, ` +
           `kernel kx=${kx} kθmax=${ktMax}, lattice=${Math.max(1, o.lattice | 0)}`);
@@ -339,7 +316,6 @@
           `(floorRadius ${floorR.toFixed(2)}mm vs tool reach ${rt.toFixed(2)}mm) - ` +
           `deep regions will be slow. Reduce carve depth or grid resolution.`);
       }
-
       // θ tables, worst-case size; the adaptive window indexes into them.
       const cosT = new Float64Array(2 * ktMax + 1);
       const sin2T = new Float64Array(2 * ktMax + 1);
@@ -348,16 +324,13 @@
         const s = Math.sin(j * dTheta);
         sin2T[j + ktMax] = s * s;
       }
-
       // Axial offsets squared (was recomputed per tap).
       const ax2 = new Float64Array(2 * kx + 1);
       for (let i = -kx; i <= kx; i++) ax2[i + kx] = (i * cellX) * (i * cellX);
-
       // Squared radii, once - saves one multiply per tap over ~1e8-1e9 taps.
       const n = cols * rows;
       const r2 = new Float32Array(n);
       for (let i = 0; i < n; i++) r2[i] = radii[i] * radii[i];
-
       // h(d²) lookup with linear interpolation: no per-tap
       // Math.sqrt or profile.h() closure call. Quantization error is
       // µm-level for all current profiles; raise H_N if a future
@@ -368,7 +341,7 @@
       for (let k = 0; k <= H_N; k++) hTab[k] = profile.h(Math.sqrt(rt2 * k / H_N));
       hTab[H_N + 1] = hTab[H_N];
       const hScale = H_N / rt2;
-
+      const hRim = hTab[H_N]; // the profile's height at its full radius
       // Adaptive θ-window: a neighbor at radius Rn only reaches
       // |Δθ| ≤ asin(rt/Rn), so each axial column sizes its window from
       // the SMALLEST covered radius within ±kx instead of the global
@@ -404,37 +377,52 @@
         const sa = Math.min(1, rt / mMin);
         ktCol[ix] = Math.min(ktMax, Math.ceil(Math.asin(sa) / dTheta));
       }
-
       const lastCol = cols - 1;
-
       const evalCell = (ix, it) => {
-        let best = -Infinity;
+        // The cell's own surface is one of the points the tool clears, under its tip
+        const own = it * cols + ix;
+        let best = mask && mask[own] === 0 ? -Infinity : radii[own] - hTab[0];
         const kt = ktCol[ix];
         for (let j = -kt; j <= kt; j++) {
           let jt = (it + j) % rows;
           if (jt < 0) jt += rows;
-          const c = cosT[j + ktMax], s2 = sin2T[j + ktMax];
+          const c = cosT[j + ktMax],
+            s2 = sin2T[j + ktMax];
           const base = jt * cols;
           for (let i = -kx; i <= kx; i++) {
             const nx = ix + i;
             // Beyond the axial ends: empty space, the tool can drop
             if (nx < 0 || nx > lastCol) continue;
             const idx = base + nx;
-            if (mask && mask[idx] === 0) continue;  // no material there
+            if (mask && mask[idx] === 0) continue; // no material there
             const d2 = ax2[i + kx] + r2[idx] * s2;
-            if (d2 > rt2) continue;                 // outside tool reach
-            const q = d2 * hScale;
-            const k0 = q | 0;
-            const h = hTab[k0] + (hTab[k0 + 1] - hTab[k0]) * (q - k0);
-            const v = radii[idx] * c - h;
+            let v;
+            if (d2 <= rt2) {
+              const q = d2 * hScale;
+              const k0 = q | 0;
+              const h = hTab[k0] + (hTab[k0 + 1] - hTab[k0]) * (q - k0);
+              v = radii[idx] * c - h;
+            } else {
+              // The neighbour's surface stands off the tool's side, but its material runs down
+              // the ray to the axis, inside the tool's reach from where the ray leaves its side
+              // at `exit`. The tool clears that stretch where it binds: at exit, or for a round
+              // tip where the ray meets it square, c·exit along the ray
+              const side2 = rt2 - ax2[i + kx];
+              if (side2 <= 0 || c <= 0) continue;
+              // Neither stands higher than exit·c: past best, no root is needed
+              if (best > 0 && side2 * c * c <= best * best * s2) continue;
+              const exit = Math.sqrt(side2 / s2);
+              const q = (ax2[i + kx] + c * c * side2) * hScale;
+              const k0 = q | 0;
+              const h = hTab[k0] + (hTab[k0 + 1] - hTab[k0]) * (q - k0);
+              v = Math.max(exit * c - hRim, exit * c * c - h);
+            }
             if (v > best) best = v;
           }
         }
-        return (best === -Infinity) ? radii[it * cols + ix] : best;
+        return best === -Infinity ? radii[own] : best;
       };
-
       const out = this._evaluate(cols, rows, true, o.lattice | 0, evalCell, ' cylindrical', o.onProgress);
-
       if (debugState.enabled) {
         console.log(`[FieldCompensator] cylindrical ${cols}x${rows} ` +
           `(${profile.describe()}, kx=${kx}, kθ≤${ktMax}` +
@@ -446,7 +434,7 @@
 
     /**
      * Lattice step (cells) for a target undershoot:
-     *   error ≈ (L·cell)² / (8·kernelRadius)  →  L = √(8·r·err) / cell
+     *  error ≈ (L·cell)² / (8·kernelRadius)  →  L = √(8·r·err) / cell
      */
     suggestLattice(profile, cellSize, maxError = 0.005) {
       const L = Math.floor(Math.sqrt(8 * profile.kernelRadius * maxError) / cellSize);
@@ -461,7 +449,6 @@
       const out = new Float32Array(cols * rows);
       const logEvery = debugState.enabled ? Math.max(1, rows >> 3) : 0;
       const tickEvery = Math.max(1, rows >> 6);
-
       if (lattice <= 1) {
         for (let iy = 0; iy < rows; iy++) {
           if (logEvery && iy > 0 && iy % logEvery === 0) {
@@ -477,7 +464,6 @@
         }
         return out;
       }
-
       // Coarse sample positions. Columns always include the final
       // column; wrapped rows interpolate the last→first segment.
       const positions = (count, wrap) => {
@@ -489,7 +475,6 @@
       const px = positions(cols, false);
       const py = positions(rows, wrapRows);
       const cw = px.length, ch = py.length;
-
       const coarse = new Float32Array(cw * ch);
       const logCoarse = debugState.enabled ? Math.max(1, ch >> 3) : 0;
       const tickCoarse = Math.max(1, ch >> 6);
@@ -500,7 +485,6 @@
           coarse[jj * cw + ii] = evalCell(px[ii], py[jj]); // ← write-back (coarse)
         }
       }
-
       const seg = (pos, count, wrap, i) => {
         let a = Math.floor(i / lattice);
         if (wrap) {
@@ -514,7 +498,6 @@
         const span = pos[a + 1] - pos[a];
         return { a, b: a + 1, t: span > 0 ? (i - pos[a]) / span : 0 };
       };
-
       for (let iy = 0; iy < rows; iy++) {
         if (onProgress && iy % tickEvery === 0) onProgress({ frac: iy / rows, label: { key: 'progress.upsampling' }, stage: 'upsample' });
         const sy = seg(py, rows, wrapRows, iy);
@@ -531,15 +514,15 @@
     }
   };
   
-  // ────────────────────────────────────────────────────────────────────
-  // dilateMask - grid dilation of a coverage mask by N cells.
-  // Two-pass chamfer distance (L1). L1 slightly UNDER-dilates
-  // diagonals vs the true circular kernel - pass cells = ceil(band /
-  // cellSize) + 1 when the band must be guaranteed. Columns clamp;
-  // rows optionally wrap (θ-periodic fields).
-  // Consumers: the relief silhouette band ('rollover' / 'extend') AND
-  // the indexed 3+1 emission collar in ReliefGenerator's axial block.
-  // ────────────────────────────────────────────────────────────────────
+  /**
+   * Grid dilation of a coverage mask by N cells.
+   * Two-pass chamfer distance (L1). L1 slightly UNDER-dilates
+   * diagonals vs the true circular kernel - pass cells = ceil(band /
+   * cellSize) + 1 when the band must be guaranteed. Columns clamp;
+   * rows optionally wrap (θ-periodic fields).
+   * Consumers: the relief silhouette band ('rollover' / 'extend') AND
+   * the indexed 3+1 emission collar in ReliefGenerator's axial block.
+   */
   function dilateMask(mask, cols, rows, cells, wrapRows = false) {
     if (!mask || cells <= 0) return mask;
     const n = cols * rows;
@@ -591,7 +574,7 @@
   }
 
   /**
-   * fillFromFootprint - resolves cell states:
+   * Resolve cell states:
    *  covered: retains sliced surface value
    *  uncovered + hull (within reachCells): model present but unformable; holds nearest formable value
    *  waste: unformable/uncovered area set to wasteValue
@@ -615,13 +598,11 @@
     // the wall fix and returns everything past it to waste.
     // Infinity (the policy sets no fillReachCells) = unbounded.
     const reach = Number.isFinite(o.reachCells) ? Math.max(0, o.reachCells) : Infinity;
-
     const INF = 1 << 29;
     const waste = new Uint8Array(values.length);
     const dist = new Int32Array(lines);
     const src = new Int32Array(lines);
-    let retargeted = 0, wasted = 0, wasteMin = Infinity;
-
+    let retargeted = 0, wasted = 0;
     // Waste FALLS to wasteValue; it never rises to it. Both spaces are
     // min-is-deeper (planar cut depth, cylindrical radius) and the
     // compensator is max-plus, so a waste constant shallower than a real
@@ -630,7 +611,6 @@
     // the severance plane. The seed is the builder's own floor (blank
     // radius / deepest covered plane), which is <= every covered target
     // by construction, so min() is the only safe write.
-
     for (let st = 0; st < length; st++) {
       let any = false;
       for (let L = 0; L < lines; L++) {
@@ -638,9 +618,7 @@
         if (mask[i]) { dist[L] = 0; src[L] = L; any = true; }
         else { dist[L] = INF; src[L] = -1; }
       }
-
       const wv = byStation ? byStation[st] : wasteValue;
-
       if (!any) {
         for (let L = 0; L < lines; L++) {
           const i = idxOf(L, st);
@@ -649,7 +627,6 @@
         }
         continue;
       }
-
       const laps = wrapLines ? lines * 2 : lines;
       for (let k = 0; k < laps; k++) {
         const L = k % lines;
@@ -663,7 +640,6 @@
         if (!wrapLines && L === lines - 1) continue;
         if (dist[nL] + 1 < dist[L]) { dist[L] = dist[nL] + 1; src[L] = src[nL]; }
       }
-
       for (let L = 0; L < lines; L++) {
         const i = idxOf(L, st);
         if (mask[i]) continue;
@@ -677,19 +653,17 @@
         }
       }
     }
-    return { waste, retargeted, wasted, wasteMin };
+    return { waste, retargeted, wasted };
   }
 
   // ────────────────────────────────────────────────────────────────────
-  // rowEdges - first/last position along each scan line where the
+  // First/last position along each scan line where the
   // footprint starts a run of `runLen` consecutive set cells.
-  //
   // Both generators anchor their end zones per scan line rather than on
   // a global bounding box: a bounding box puts the end band past every
   // line that ends early, which on any end that is not a flat face
   // perpendicular to the axis is most of them. The run gate rejects
   // single-cell pinholes without trimming genuinely thin tips.
-  //
   // idxOf(line, pos) → flat index, so callers keep their own axis
   // convention (rotary scans columns within a θ row; the axial block's
   // axis is the machine axis).
@@ -716,8 +690,7 @@
   }
 
   // ────────────────────────────────────────────────────────────────────
-  // makeStageScaler - one job, several sequential 0→1 sweeps, one bar.
-  //
+  // One job, several sequential 0→1 sweeps, one bar.
   // A field job's progress is NOT a single ramp. The slicer sweeps
   // 0→1 over its columns, then FieldCompensator sweeps 0→1 over the
   // coarse lattice, then 0→1 again over the fine pass, then 0→1 again
@@ -725,14 +698,12 @@
   // sawtooth ("weird back and forth") and no receiver-side rule can
   // undo it - the receiver cannot know a reset to 0 means "next stage"
   // rather than "restarted".
-  //
   // So map each stage onto a fixed band of the global 0..1. Bands are
   // ordered and disjoint; a stage that never runs (upsample at
   // lattice 1) simply leaves its band unvisited, which reads as a jump
   // and is honest. Untagged ticks pass through the widest band so an
   // unconverted emitter degrades to today's behaviour instead of
   // vanishing.
-  //
   // Weights are wall-clock guesses from a 1024-grid ball-nose job;
   // compensation dominates. They only affect bar smoothness.
   // ────────────────────────────────────────────────────────────────────
@@ -759,7 +730,6 @@
   // ────────────────────────────────────────────────────────────────────
   // Axial end handling - shared by RotaryGenerator and the axial
   // block of ReliefGenerator.
-  //
   // Both terminate a model the same way: take each cross row's own
   // first/last covered station, widen the machinable window by each
   // end's reach, and write a lip or taper band anchored on that row's
@@ -768,33 +738,30 @@
   // as three closures. Window, per-row edges, inward reference scan,
   // band bounds and inZone bookkeeping live here. Two copies of this is
   // how the two generators drifted apart four separate ways.
-  //
   // Index convention matches rowEdges: idxOf(row, station).
   // ────────────────────────────────────────────────────────────────────
 
   /**
    * Model span + machinable window from each end's reach.
-   *
    * @param {Object} o
    * @param {Uint8Array} o.footprint - ANY model presence. Radial passes
-   *        cm.hull ?? cm.mask (a gated end cap still means the model
-   *        reaches here); the planar side has no hull channel and passes
-   *        coverage, which is the known degradation.
-   * @param {number}   o.lines      - cross rows (θ rays / cross cells)
-   * @param {number}   o.length     - stations along the rotary axis
-   * @param {Function} o.idxOf      - (row, station) → flat index
-   * @param {number}   o.cellMm     - mm per station
-   * @param {number}   o.edgeRun    - rowEdges noise-rejection run length
-   * @param {number}   o.reachFloor - min reach for non-'stop' ends (cutR)
-   * @param {Object}   o.ends       - resolveWorkholding().ends
+   *  cm.hull ?? cm.mask (a gated end cap still means the model reaches
+   *  here); the planar side has no hull channel and passes coverage,
+   *  which is the known degradation.
+   * @param {number} o.lines - cross rows (θ rays / cross cells)
+   * @param {number} o.length - stations along the rotary axis
+   * @param {Function} o.idxOf - (row, station) → flat index
+   * @param {number} o.cellMm - mm per station
+   * @param {number} o.edgeRun - rowEdges noise-rejection run length
+   * @param {number} o.reachFloor - min reach for non-'stop' ends (cutR)
+   * @param {Object} o.ends - resolveWorkholding().ends
    * @returns {Object} { ok, empty, m0, m1, c0, c1, rowFirst, rowLast,
-   *                     unitsOf, reachOf }
+   *  unitsOf, reachOf }
    */
   function resolveFieldWindow(o) {
     const { footprint, lines, length, idxOf, cellMm, edgeRun, reachFloor, ends } = o;
     const unitsOf = (mm) => Math.round(mm / cellMm);
     const { first: rowFirst, last: rowLast } = rowEdges(footprint, lines, length, edgeRun, idxOf);
-
     // Per row, not a 1-D bounding box: every row that ends early (a
     // dome, a point, a taper, an off-centre base) would otherwise have
     // the stations between its own edge and the global m1 treated as
@@ -806,7 +773,6 @@
       if (rowLast[L]  > m1) m1 = rowLast[L];
     }
     if (m1 < 0) return { ok: false, empty: true, unitsOf };
-
     // 'stop' carries its own SIGNED reach from the resolver: 0 ends
     // the window on the model's own edge, negative trims inward. Do
     // not floor it at the cutting radius - that makes a 'stop' end
@@ -814,10 +780,8 @@
     // 'free' ARE floored there: their falloff lives outside the
     // silhouette and the tool must reach across it.
     const reachOf = (end) => (end.mode === 'stop') ? (end.reach || 0) : Math.max(reachFloor, end.reach || 0);
-
     const c0 = Math.max(0, m0 - unitsOf(reachOf(ends.low)));
     const c1 = Math.min(length - 1, m1 + unitsOf(reachOf(ends.high)));
-
     return { ok: c1 > c0, empty: false, m0, m1, c0, c1, rowFirst, rowLast, unitsOf, reachOf };
   }
 
@@ -829,26 +793,24 @@
    * tool profile: a band composed for it is a taper cone, whose
    * toRadius/fromRadius round-trip clamps at the axis on any planar face
    * whose surface passes it.
-   *
    * @param {Object} o
-   * @param {Float32Array} o.target   - written IN PLACE
-   * @param {Uint8Array}   o.coverage - formable surface only, NOT the
-   *        footprint: the edge index sits on the footprint and a gated
-   *        tip holds the waste value there, so reading it directly
-   *        grooves from waste, not from the part edge.
-   * @param {number}   o.lines, o.length
-   * @param {Function} o.idxOf      - (row, station) → flat index
-   * @param {Function} o.unitsOf    - from resolveFieldWindow
-   * @param {Function} o.reachOf    - from resolveFieldWindow
+   * @param {Float32Array} o.target - written IN PLACE
+   * @param {Uint8Array} o.coverage - formable surface only, NOT the
+   *  footprint: the edge index sits on the footprint and a gated tip
+   *  holds the waste value there, so reading it directly grooves from
+   *  waste, not from the part edge.
+   * @param {number} o.lines, o.length
+   * @param {Function} o.idxOf - (row, station) → flat index
+   * @param {Function} o.unitsOf - from resolveFieldWindow
+   * @param {Function} o.reachOf - from resolveFieldWindow
    * @param {Int32Array} o.rowFirst, o.rowLast
-   * @param {Object}   o.ends
-   * @param {Function} o.lipValue   - (ref, amountMm) → value
+   * @param {Object} o.ends
+   * @param {Function} o.lipValue - (ref, amountMm) → value
    * @returns {Uint8Array} inZone
    */
   function writeFieldEndZones(o) {
     const {target, coverage, lines, length, idxOf, unitsOf, reachOf, rowFirst, rowLast, ends} = o;
     const inZone = new Uint8Array(lines * length);
-
     // BOUNDED BY THE END'S REACH. Anchored per row, an unbounded band
     // writes a plateau from every early-ending row out to the grid
     // edge; a large value wins the max-plus compensation, shoulders
@@ -857,22 +819,18 @@
       if (end.material !== 'rollover') return;
       const amount = Math.max(0, end.mm || 0);
       const band = Math.max(1, unitsOf(reachOf(end)));
-
       for (let L = 0; L < lines; L++) {
         const e = edges[L];
         if (e < 0) continue;
-
         let ref = target[idxOf(L, e)];
         for (let s = 0; s <= band; s++) {
           const p = outward ? e - s : e + s;
           if (p < 0 || p >= length) break;
           if (coverage[idxOf(L, p)]) { ref = target[idxOf(L, p)]; break; }
         }
-
         const a = outward ? e + 1 : Math.max(0, e - band);
         const b = outward ? Math.min(length - 1, e + band) : e - 1;
         if (a > b) continue;
-
         for (let p = a; p <= b; p++) {
           const i = idxOf(L, p);
           target[i] = o.lipValue(ref, amount);

@@ -41,6 +41,7 @@
       const endCode = this.endBlock(options);
       const lines = ['', ...this.peripheralsOff(options, endCode)];
       lines.push(this.appendComment(`G0 Z${this.formatZ(this.above(options.safeZ))}`, 'comments.retractSafeZ', options));
+      lines.push(...this.rotaryReturn(options, { skipZ: true }));
       // Park at clearance position - critical for ATC magazine access
       lines.push(this.appendComment('G28', 'comments.parkClearance', options));
       if (endCode.trim()) lines.push(endCode);

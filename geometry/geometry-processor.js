@@ -11,14 +11,13 @@
 
 (function() {
   'use strict';
-  const ROOT = globalThis;
 
+  const ROOT = globalThis;
   const debugState = ROOT.CAMConfig.defaults.debug;
 
   class GeometryProcessor {
-    constructor(options = {}) {
-      // Initialize sub-modules
-      this.clipper = new ClipperWrapper({ clipper2scale: options.clipper2scale });
+    constructor() {
+      this.clipper = new ClipperWrapper();
       this.arcReconstructor = new ArcReconstructor();
       this.cachedStates = { preprocessedGeometry: null };
       this.stats = {
@@ -45,7 +44,6 @@
       }
     }
 
-    // Main fusion pipeline with arc reconstruction
     async fuseGeometry(primitives, options = {}) {
       await this.ensureInitialized();
       if (!primitives || primitives.length === 0) return [];
@@ -88,15 +86,11 @@
       return finalGeometry;
     }
 
-    // Union geometry for offset pass merging
     async unionGeometry(primitives) {
       await this.ensureInitialized();
-
-      if (!primitives || primitives.length === 0) return []; // REVIEW - Useless safety check?
-
+      if (primitives.length === 0) return []; // Empty objects skip a CLIPPER's round-trip.
       this.debug(`=== UNION OPERATION START ===`);
       this.debug(`Input: ${primitives.length} primitives`);
-
       // Ensure all primitives have dark polarity for union
       // NOTE: this mutates the caller's primitives. Every current caller
       // passes derived geometry (offset results, stroke polygons), so
@@ -105,7 +99,6 @@
         if (!p.properties) p.properties = {};
         p.properties.polarity = 'dark';
       }
-
       try {
         const result = await this.clipper.union(primitives);
         let holesFound = 0;
@@ -114,7 +107,6 @@
           if (p.contours && p.contours.length > 0) holesFound += p.contours.filter(c => c.isHole).length;
         });
         if (holesFound > 0) this.debug(`Union preserved ${holesFound} holes`);
-
         this.stats.unionOperations++;
         this.debug(`=== UNION OPERATION COMPLETE ===`);
         this.debug(`Result: ${primitives.length} → ${result.length} primitives`);
@@ -140,11 +132,10 @@
       return result;
     }
 
-    // Difference geometry for hole cutting
     async difference(subjectPrimitives, clipPrimitives) {
       await this.ensureInitialized();
-      if (!subjectPrimitives || subjectPrimitives.length === 0) return []; // Nothing to subtract from // REVIEW - Useless safety check?
-      if (!clipPrimitives || clipPrimitives.length === 0) return subjectPrimitives; // Nothing to subtract // REVIEW - Useless safety check?
+      if (!subjectPrimitives || subjectPrimitives.length === 0) return [];
+      if (!clipPrimitives || clipPrimitives.length === 0) return subjectPrimitives;
       this.debug(`=== DIFFERENCE OPERATION START ===`);
       this.debug(`Input: ${subjectPrimitives.length} subjects, ${clipPrimitives.length} clips`);
       try {
@@ -158,7 +149,6 @@
       }
     }
 
-    // Verify metadata propagation through pipeline
     verifyMetadataPropagation(primitives, stage) {
       let pointsWithCurveIds = 0;
       let primitivesWithCurveIds = 0;
@@ -190,7 +180,6 @@
       this.debug(` ${uniqueCurveIds.size} unique curve IDs`);
     }
 
-    // Verify reconstruction results
     verifyReconstructionResults(primitives) {
       let reconstructedCircles = 0;
       let reconstructedPaths = 0;
@@ -212,25 +201,19 @@
       this.debug(` Total arc segments: ${totalArcSegments}`);
     }
 
-    // Preprocess primitives with curve ID preservation
     preprocessPrimitives(primitives) {
       const preprocessed = [];
       let strokeCount = 0;
-
       for (const primitive of primitives) {
         if (!this.validatePrimitive(primitive)) continue;
-
         const curveIds = primitive.curveIds || [];
-
         // Track strokes for statistics
         if ((primitive.properties?.stroke && !primitive.properties?.fill) || 
           primitive.properties?.isTrace) {
           strokeCount++;
         }
-
         // primitiveToPath handles everything: strokes, analytics, paths
         const processed = this.standardizePrimitive(primitive, curveIds);
-
         if (processed) {
           // Handle arrays returned by traceToPolygon
           if (Array.isArray(processed)) {
@@ -245,118 +228,96 @@
           }
         }
       }
-
       this.stats.strokesConverted = strokeCount;
       this.debug(`Preprocessing: ${primitives.length} → ${preprocessed.length} (${strokeCount} strokes)`);
       return preprocessed;
     }
 
+    /**
+     * One primitive in the closed-path form performFusion reads: strokes
+     * become filled polygons, analytic shapes become paths, and every arc
+     * is tessellated, since arcs are chords and performFusion and Clipper
+     * read raw points.
+     */
     standardizePrimitive(primitive, curveIds) {
       const props = primitive.properties;
-      const isStroke = (props.stroke && !props.fill) || props.isTrace;
-
+      const isStroke = props.stroke && !props.fill || props.isTrace;
       // Strokes need conversion to filled polygons regardless of primitive type
-      if (isStroke && props.strokeWidth > 0) {
-        const converted = GeometryUtils.primitiveToPath(primitive);
-        if (converted) return converted;
-        // Fall through if conversion fails
-      }
-
+      let result = isStroke && props.strokeWidth > 0 ? GeometryUtils.primitiveToPath(primitive) : null;
       // If it's already a path, validate it has contours
-      if (primitive.type === 'path') {
+      if (!result && primitive.type === 'path') {
         if (!primitive.contours || primitive.contours.length === 0) {
           console.error(`[GeometryProcessor] Path primitive ${primitive.id} has no contours!`);
           return null;
         }
-
-        // Tessellate analytic arc segments into dense polylines.
-        const hasArcs = primitive.contours.some( c => c.arcSegments && c.arcSegments.length > 0 );
-        if (hasArcs) {
-          const tessellatedContours = primitive.contours.map(c =>
-            (c.arcSegments && c.arcSegments.length > 0)
-              ? GeometryTessellation.contourArcsToPath(c)
-              : c
-          );
-          return new PathPrimitive(tessellatedContours, primitive.properties);
-        }
-
-        return primitive; // Already valid, no arcs to expand
-      }
-
-      const localCurveIds = curveIds || [];
-
-      // For analytic primitives, convert to path
-      const pathPrimitive = GeometryUtils.primitiveToPath(primitive);
-
-      if (pathPrimitive) {
-        // Verify contours were created
-        if (!pathPrimitive.contours || pathPrimitive.contours.length === 0) {
-          console.error(`[GeometryProcessor] primitiveToPath failed to create contours for ${primitive.type} (ID: ${primitive.id})`);
+        result = primitive;
+      } else if (!result) {
+        // For analytic primitives, convert to path
+        result = GeometryUtils.primitiveToPath(primitive);
+        if (!result?.contours?.length) {
+          console.error(`[GeometryProcessor] Tessellation failed for ${primitive.type} (ID: ${primitive.id})`);
           return null;
         }
-        if (localCurveIds.length > 0) pathPrimitive.curveIds = localCurveIds;
-        return pathPrimitive;
-      } else {
-        console.error(`[GeometryProcessor] Tessellation failed for ${primitive.type} (ID: ${primitive.id})`);
-        return null;
+        if (curveIds?.length > 0) result.curveIds = curveIds;
       }
+      return Array.isArray(result) ? result.map(p => this.expandArcs(p)) : this.expandArcs(result);
     }
 
-    // Perform boolean fusion
+    /**
+     * The same path with every arcSegment tessellated into points;
+     * returned as is when it has none.
+     */
+    expandArcs(prim) {
+      if (!prim.contours?.some(c => c.arcSegments?.length > 0)) return prim;
+      const dense = new PathPrimitive(
+        prim.contours.map(c => c.arcSegments?.length > 0 ? GeometryTessellation.contourArcsToPath(c) : c),
+        prim.properties
+      );
+      if (prim.curveIds) dense.curveIds = prim.curveIds;
+      return dense;
+    }
+
     async performFusion(primitives) {
       const darkPrimitives = [];
       const clearPrimitives = [];
-
       primitives.forEach(primitive => {
         if (!primitive) {
           console.warn('[GeometryProcessor] Skipping null primitive');
           return;
         }
-
         // For paths, check contours; for others, trust getBounds()
         if (primitive.type === 'path') {
           if (!primitive.contours || primitive.contours.length === 0) {
             console.warn('[GeometryProcessor] Skipping path with no contours:', primitive.id);
             return;
           }
-
           const hasValidGeometry = primitive.contours.some(c => c.points && c.points.length >= 3);
-
           if (!hasValidGeometry) {
             console.warn('[GeometryProcessor] Skipping path with invalid contour geometry:', primitive.id);
             return;
           }
         }
-
         if (!primitive.properties) primitive.properties = {};
-
         const finalPolarity = primitive.properties?.polarity || 'dark';
         if (finalPolarity === 'clear') clearPrimitives.push(primitive);
         else darkPrimitives.push(primitive);
       });
-
       this.debug(`Received ${primitives.length} total primitives. Separated into: ${darkPrimitives.length} dark (subjects) and ${clearPrimitives.length} clear (clips).`);
       this.debug(`_performFusion Input (Post-Standardization): ${darkPrimitives.length} dark, ${clearPrimitives.length} clear`);
-
       // Perform Boolean Operation
       const rawResult = await this.clipper.difference(darkPrimitives, clearPrimitives);
       this.debug('Raw Clipper Result Count:', rawResult.length);
-
       const directHolesCount = rawResult.filter(p => p && p.contours && p.contours.filter(c => c.isHole).length > 0).length;
       this.debug('Primitives with structured hole contours in raw result:', directHolesCount);
-
       rawResult.forEach(primitive => {
         // Mark as fused. The wrapper already applied properties.
         if (primitive.properties) primitive.properties.isFused = true;
         else primitive.properties = { isFused: true };
       });
-
       // The raw result IS the final result.
       const finalPrimitives = rawResult;
-
       const totalFinalHoles = finalPrimitives.reduce((sum, p) => sum + (p.contours ? p.contours.filter(c => c.isHole).length : 0), 0);
       this.debug(`[GeometryProcessor] Mapped ${finalPrimitives.length} final primitives. Total structured hole contours: ${totalFinalHoles}`);
-
       return finalPrimitives;
     }
 
@@ -368,7 +329,6 @@
       return true;
     }
 
-    // State management
     clearCachedStates() {
       this.cachedStates = { preprocessedGeometry: null };
     }
@@ -382,15 +342,13 @@
     getStats() {
       return {
         ...this.stats,
-        clipper: this.clipper.getCapabilities(),
+        clipper: this.clipper.describe(),
         arcReconstruction: { ...this.arcReconstructor.stats }
       };
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[GeometryProcessor] ${message}`, data)
-           : console.log(`[GeometryProcessor] ${message}`);
+      DebugLog.log('GeometryProcessor', message, data);
     }
   }
 

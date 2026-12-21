@@ -618,13 +618,7 @@
         type: 'vcarve',
         primitives: vcarvePrimitives,
         metadata: {
-          generatedAt: Date.now(),
-          sourceCount: merged.length,
           toolDiameter: settings.toolDiameter,
-          tipRadius,
-          vbitAngle,
-          startDepth,
-          maxDepth,
           is3DToolpath: true
         },
         settings: { ...settings }

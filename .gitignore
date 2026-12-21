@@ -27,7 +27,9 @@ node_modules/
 # Extras
 /extras/
 /geometry/geometry-offsetter-analytic.js
+/geometry/geometry-utils-brep.js
 /tests/
+context-discovery.js
 file-bundle.js
 FILE_BUNDLE_easycam5000.txt
 context-gen.js

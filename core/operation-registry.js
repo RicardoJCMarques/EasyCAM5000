@@ -1,5 +1,5 @@
 /*!
- * @file        ui/ui-operation-registry.js
+ * @file        core/operation-registry.js
  * @description Single source of truth for what an operation TYPE is.
  * @author      Eltryus - Ricardo Marques
  * @copyright   2025-2026 Eltryus - Ricardo Marques
@@ -11,6 +11,8 @@
 
 (function() {
   'use strict';
+
+  const ROOT = globalThis;
 
   /**
    * OperationRegistry - reads the `operations` block of an app profile and
@@ -132,9 +134,9 @@
 
     /**
      * Which tool size seeds this type's toolDiameter field. 'effective' =
-     *  the width a tapered bit cuts at engraving depth (copper isolation,
-     *  clearing, engrave); anything else = the tool's diameter. Straight bits
-     *  report the same number either way.
+     * the width a tapered bit cuts at engraving depth (copper isolation,
+     * clearing, engrave); anything else = the tool's diameter. Straight bits
+     * report the same number either way.
      * @returns {'diameter'|'effective'}
      */
     toolSizingFor(type) {
@@ -155,9 +157,7 @@
       return this.entries[type]?.cutsThrough === true;
     }
 
-    /**
-     * @returns {string[]} classes this type can run on, declaration order.
-     */
+    /** @returns {string[]} classes this type can run on, declaration order. */
     machineClassesFor(type) {
       return Object.keys(this.entries[type]?.machineClasses || {});
     }
@@ -172,17 +172,13 @@
       return this.machineClassesFor(type)[0] || preferred || null;
     }
 
-    /**
-     * @returns {'2d'|'2.5d'|'3d'|null}
-     */
+    /** @returns {'2d'|'2.5d'|'3d'|null} */
     dimensionFor(type, machineClass) {
       const cls = this.resolveMachineClass(type, machineClass);
       return this.entries[type]?.machineClasses?.[cls] || null;
     }
 
-    /**
-     * @returns {{stages:string[], artifacts:string[]}|null}
-     */
+    /** @returns {{stages:string[], artifacts:string[]}|null} */
     chainFor(type, machineClass) {
       const dim = this.dimensionFor(type, machineClass);
       return dim ? (this.chains[dim] || null) : null;
@@ -221,9 +217,7 @@
      */
     validate() {
       for (const [dim, chain] of Object.entries(this.chains)) {
-        if ((chain.stages?.length || 0) !== (chain.artifacts?.length || 0) + 1) {
-          console.error(`[Registry] chain '${dim}': stages must be artifacts + 1`, chain.stages, chain.artifacts);
-        }
+        if ((chain.stages?.length || 0) !== (chain.artifacts?.length || 0) + 1) console.error(`[Registry] chain '${dim}': stages must be artifacts + 1`, chain.stages, chain.artifacts);
       }
       for (const type of this.types()) {
         if (this.entries[type]?.virtual) continue;
@@ -248,5 +242,5 @@
     }
   }
 
-  window.OperationRegistry = OperationRegistry;
+  ROOT.OperationRegistry = OperationRegistry;
 })();

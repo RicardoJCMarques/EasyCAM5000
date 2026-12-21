@@ -67,9 +67,9 @@
     }
 
     register(metadata) {
-      if (!metadata || !metadata.center || metadata.radius === undefined) return null // REVIEW - Useles safety check?
+      if (!metadata?.center || !Number.isFinite(metadata.radius)) throw new Error('[GlobalCurveRegistry] register() requires center and finite radius');
 
-      // Default to CCW if not specified (safer for end-capsin)
+      // Default to CCW if not specified (safer for end-caps)
       if (metadata.clockwise === undefined) metadata.clockwise = false;
 
       const hash = this.generateHash(metadata);

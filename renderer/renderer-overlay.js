@@ -36,7 +36,6 @@
     statsBGWidth: 200,
     statsFont: '12px monospace'
   };
-  const debugState = D.debug;
 
   class OverlayRenderer {
     constructor(core) {
@@ -438,9 +437,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[OverlayRenderer] ${message}`, data)
-           : console.log(`[OverlayRenderer] ${message}`);
+      DebugLog.log('OverlayRenderer', message, data);
     }
   }
 

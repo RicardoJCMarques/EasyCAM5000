@@ -15,6 +15,10 @@
 
   const PRECISION = ROOT.CAMConfig.constants.precision.coordinate;
   const TRANSLITERATION = ROOT.CAMConfig.constants.commentTransliteration;
+  // An id a note carries: it survives the comment fold and reads back as one value
+  const NOTE_ID = /^[a-z0-9][a-z0-9._-]*$/i;
+  // Longest text a note value takes; a longer name is cut
+  const NOTE_TEXT = 64;
 
   // Whether a block of G-code holds a word: 'M8' finds M8, M08 and m8, never M80.
   const hasWord = (code, word) => {
@@ -45,6 +49,7 @@
    *  change time (Makera MTC, sender touch-off): no G43 at all.
    * @property {boolean} supportsComments
    * @property {boolean} supportsArcCommands
+   * @property {boolean} linearizesArcs - !supportsArcCommands: arcs go out as lines
    * @property {boolean} supportsCannedCycles
    * @property {boolean} supportsLineNumbers
    * @property {boolean} supportsUnits
@@ -67,9 +72,9 @@
    *  only honest at the blank surface and run fast at depth.
    *  maxInverseTime - the control's F ceiling under G93. Microscopic
    *  segments overflow past it and hard-alarm.
-   *  continuous - unlimited rotary travel. TODO(rotary-indexer) - carried
-   *  through context.export, but nothing refuses accumulated A on an
-   *  indexer with limited travel yet.
+   *  continuous - unlimited rotary travel. False is an indexer: a program
+   *  may turn it one revolution at most (GCodeGenerator.rotaryTurns), and
+   *  patterns that keep turning are gated ('rotary.continuous').
    */
   class BasePostProcessor {
     /**
@@ -123,6 +128,7 @@
           toolLengthComp: f.toolLengthComp,
           supportsComments: f.supportsComments,
           supportsArcCommands: f.supportsArcCommands,
+          linearizesArcs: !f.supportsArcCommands,
           supportsCannedCycles: f.supportsCannedCycles,
           supportsLineNumbers: f.supportsLineNumbers,
           supportsUnits: f.supportsUnits,
@@ -167,14 +173,99 @@
     }
 
     /**
+     * Whether this program carries comments: asked for, and the setup's control reads them.
+     * Include comments stays on for a job that also writes an SVG, so the setup decides here,
+     * the one gate every comment passes.
+     */
+    commentsOn(options) {
+      return options.includeComments === true && this.descriptor.capabilities.supportsComments === true;
+    }
+
+    /**
      * One worded comment in this processor's dialect, or '' when comments
      * are off or nothing printable is left.
      */
     formatComment(text, options) {
-      if (!options.includeComments || !text) return '';
+      if (!this.commentsOn(options) || !text) return '';
       const clean = this.sanitizeComment(text);
       if (!clean) return '';
       return this.config.commentStyle === 'semicolon' ? `; ${clean}` : `(${clean})`;
+    }
+
+    /**
+     * One job note (constants.formats.gcode.jobNotes) as comments in this dialect, for
+     * operators and for a viewer to read back: the kind, then each value its key's type takes,
+     * in vocabulary order. Numbers are mm, degrees or seconds whatever the program's units, on
+     * the coordinate grid. Past the length the reader takes, the note goes on in another line
+     * that repeats the kind and the keys naming the note (jobNotes.identity). Never worded
+     * through options.text: a note reads the same in every language.
+     * @param {string} kind
+     * @param {Object} values - by vocabulary key
+     * @param {Object} options - generator options
+     * @returns {{lines: string[], values: Object}} the comments, none with comments off, and the
+     *  values as the reader gets them back
+     */
+    formatNote(kind, values, options) {
+      const G = ROOT.CAMConfig.constants.formats.gcode;
+      const vocabulary = G.jobNotes.kinds[kind];
+      const written = {};
+      if (!vocabulary || !this.commentsOn(options)) return { lines: [], values: written };
+      const decimals = ROOT.CAMConfig.defaults.geometry.decimals.coordinates;
+      const pairs = [];
+      for (const [key, type] of Object.entries(vocabulary)) {
+        const value = this.noteValue(type, values[key], decimals);
+        if (!value) continue;
+        pairs.push([key, value.text]);
+        written[key] = value.value;
+      }
+      if (pairs.length === 0) return { lines: [], values: written };
+      // The reader skips longer comments; two spare for the dialect's own spacing
+      const room = G.noteLength - 2;
+      const identity = new Set(G.jobNotes.identity[kind] ?? []);
+      const head = pairs.reduce(
+        (text, [key, value]) => (identity.has(key) ? `${text} ${key}=${value}` : text),
+        `${G.jobNotes.prefix} ${kind}`
+      );
+      const lines = [];
+      let body = head;
+      for (const [key, value] of pairs) {
+        if (identity.has(key)) continue;
+        const pair = ` ${key}=${value}`;
+        if (body !== head && body.length + pair.length > room) {
+          lines.push(body);
+          body = head;
+        }
+        body += pair;
+      }
+      lines.push(body);
+      return { lines: lines.map(line => this.formatComment(line, options)).filter(Boolean), values: written };
+    }
+
+    /**
+     * A note value as its key's type writes it, with the value a reader gets back; null when
+     * the type does not take it.
+     */
+    noteValue(type, value, decimals) {
+      const ids = type === 'toolType' ? Object.keys(ROOT.ToolProfile.TYPES) : type;
+      if (Array.isArray(ids)) return ids.includes(value) ? { text: value, value } : null;
+      if (type === 'id') {
+        if (typeof value !== 'string' || !NOTE_ID.test(value)) return null;
+        return { text: value.toLowerCase(), value: value.toLowerCase() };
+      }
+      if (type === 'text') {
+        if (typeof value !== 'string') return null;
+        const clean = this.sanitizeComment(value).replace(/"/g, "'").slice(0, NOTE_TEXT).trim();
+        if (!clean) return null;
+        return { text: /\s/.test(clean) ? `"${clean}"` : clean, value: clean };
+      }
+      if (type === 'list') {
+        if (!Array.isArray(value) || value.length === 0 || !value.every(Number.isFinite)) return null;
+        const list = value.map(v => parseFloat(v.toFixed(decimals)));
+        return { text: list.join(','), value: list };
+      }
+      if (!Number.isFinite(value)) return null;
+      const number = type === 'int' ? Math.round(value) : parseFloat(value.toFixed(decimals));
+      return { text: String(number), value: number };
     }
 
     /**
@@ -188,31 +279,25 @@
      * @param {Object} [values] the key's {tokens}
      */
     appendComment(line, key, options, values = null) {
-      if (!options.includeComments) return line;
       const comment = this.formatComment(options.text(key, values), options);
       return comment ? `${line} ${comment}` : line;
     }
 
     /** Pushes the comment for `key` as a line of its own; nothing with comments off. */
     pushCommentLine(lines, key, options, values = null) {
-      if (!options.includeComments) return;
       const comment = this.formatComment(options.text(key, values), options);
       if (comment) lines.push(comment);
     }
 
     /**
-     * Pushes the program's header block (GCodeGenerator.generate words it), one comment per
-     * line, leaving out a line that folds to nothing; nothing with comments off.
+     * Pushes the program's header block, comments in this dialect that GCodeGenerator.jobNotes
+     * wrote: nothing with comments off.
      * @returns {boolean} whether any line was pushed
      */
     pushCommentBlock(lines, options) {
-      if (!options.includeComments || !options.commentBlock) return false;
-      const before = lines.length;
-      for (const line of options.commentBlock) {
-        const comment = this.formatComment(line, options);
-        if (comment) lines.push(comment);
-      }
-      return lines.length > before;
+      if (!options.headerBlock?.length) return false;
+      lines.push(...options.headerBlock);
+      return true;
     }
 
     /**
@@ -252,9 +337,47 @@
       // Leave the control with no tool length applied, for the same
       // reason the header cancels: the next program must not inherit it.
       const lengthMode = options.toolLengthCompMode;
-      if ((lengthMode === 'table' || lengthMode === 'table-implicit') && !hasWord(endCode, 'G49')) lines.push(this.appendComment('G49', 'comments.toolLengthCancel', options));
+      if ((lengthMode === 'table' || lengthMode === 'table-implicit') && !hasWord(endCode, 'G49')) {
+        lines.push(this.appendComment('G49', 'comments.toolLengthCancel', options));
+      }
+      lines.push(...this.rotaryReturn(options));
       lines.push(endCode);
       return lines.join('\n');
+    }
+
+    /**
+     * Moves the rotary axis by the shortest path to its 0-equivalent
+     * position and zeroes its work coordinate with G92 so endCode return
+     * moves do not unwind accumulated turns. Limited-travel indexers
+     * (!continuous) return directly to 0 instead.
+     */
+    rotaryReturn(options, { skipZ = false } = {}) {
+      const wrapped = this.wrappedRotaryActive === true;
+      const word = wrapped ? 'Y' : this.rotaryWordUsed;
+      if (!word) return [];
+      const key = wrapped ? 'y' : 'a';
+      const pos = this.currentPosition[key];
+      if (pos == null || !Number.isFinite(pos)) return [];
+      const perTurn = this.rotaryPerTurn;
+      const lines = [];
+      const target = this.rotaryCaps.continuous && perTurn > 0 ? Math.round(pos / perTurn) * perTurn : 0;
+      if (Math.abs(target - pos) > PRECISION) {
+        if (!skipZ && (this.currentPosition.z == null || this.currentPosition.z < options.safeZ - PRECISION)) {
+          const z = this.above(options.safeZ);
+          lines.push(this.appendComment(`G0 Z${this.formatZ(z)}`, 'comments.retractSafeZ', options));
+          this.currentPosition.z = z;
+        }
+        const formatted = wrapped ? this.formatCoordinate(target) : this.formatAngle(target);
+        lines.push(this.appendComment(`G0 ${word}${formatted}`, 'comments.rotaryReturn', options));
+        this.currentPosition[key] = target;
+        this.modalState.motionMode = 'G0';
+      }
+      if (this.rotaryCaps.continuous && Math.abs(target) > PRECISION) {
+        const zero = wrapped ? this.formatCoordinate(0) : this.formatAngle(0);
+        lines.push(this.appendComment(`G92 ${word}${zero}`, 'comments.rotaryZero', options));
+        this.currentPosition[key] = 0;
+      }
+      return lines;
     }
 
     /**
@@ -302,6 +425,7 @@
       // null: no router operation reached the post, so there is no T word.
       if (this.config.emitsInitialTool === false || tool === null) return '';
       const n = tool.number;
+      this.checkToolNumber(n, options);
       this.currentToolNumber = n;
       const lines = [];
       // A tool without a library record is named by its T word.
@@ -310,6 +434,31 @@
       if (this.config.useM6 && this.config.supportsToolChange) lines.push(...this.toolChangeSwap(n, options));
       else lines.push(this.config.initialToolUsesM6 ? `M6 T${n}` : `T${n}`);
       return lines.join('\n');
+    }
+
+    /**
+     * Refuses a T word past what the control takes, rather than write a program it rejects
+     * mid-job. toolTableMax applies only while tool length comes from the control's table.
+     * @param {number} n - the T word
+     * @param {Object} options
+     */
+    checkToolNumber(n, options) {
+      const f = this.config;
+      const mode = options.toolLengthCompMode;
+      let key = null;
+      let max = null;
+      if ((mode === 'table' || mode === 'table-implicit') && f.toolTableMax > 0 && n > f.toolTableMax) {
+        key = 'messages.export.toolTableLimit';
+        max = f.toolTableMax;
+      } else if (f.toolNumberMax > 0 && n > f.toolNumberMax) {
+        key = 'messages.export.toolNumberLimit';
+        max = f.toolNumberMax;
+      }
+      if (!key) return;
+      const values = { post: this.descriptor.label, tool: n, max };
+      throw Object.assign(new Error(`${values.post}: T${n} is above T${max}`), {
+        i18n: { key, values }
+      });
     }
 
     /**
@@ -368,6 +517,7 @@
       // that emits no T word. Symmetric with generateInitialTool.
       const n = tool.number;
       if (n == null) return '';
+      this.checkToolNumber(n, options);
       const lines = [''];
       this.pushCommentLine(lines, 'comments.toolChange', options, { name: tool.name ?? `T${n}` });
       this.pushCommentLine(lines, 'comments.toolDiameter', options, { diameter: tool.diameter });
@@ -550,31 +700,36 @@
       // GCodeGenerator linearizes arcs for a post without arc support, so one
       // here is a defect: a straight line to its end would cut the chord.
       if (!this.config.supportsArcCommands) throw new Error('[PostProcessor] Arc command reached a post without arc support');
+      const written = this.arcAsWritten(cmd);
+      if (written === 'line') return this.generateLinear(cmd);
+      const isFullCircle = written === 'circle';
       const gCommand = cmd.type === 'ARC_CW' ? 'G2' : 'G3';
-      const isFullCircle = this.isFullCircle(cmd);
-      // Determine if G-code command output is needed 
-      const needsGCode = !this.config.modalCommands || this.modalState.motionMode !== gCommand || isFullCircle;  // Full circles always need explicit G-code
+      // Determine if G-code command output is needed
+      const needsGCode = !this.config.modalCommands || this.modalState.motionMode !== gCommand || isFullCircle; // Full circles always need explicit G-code
       // Prepare coordinate outputs
       const coords = [];
       let hasMotion = false;
       // X coordinate
-      if (cmd.x !== null && cmd.x !== undefined) {
-        const xChanged = Math.abs(cmd.x - this.currentPosition.x) > PRECISION;
+      if ((cmd.x !== null && cmd.x !== undefined) || (isFullCircle && this.currentPosition.x !== null)) {
+        // A full circle ends exactly where it starts, as written
+        const x = isFullCircle ? this.currentPosition.x : cmd.x;
+        const xChanged = Math.abs(x - this.currentPosition.x) > PRECISION;
         // For full circles or mode changes, always output coordinates
         if (xChanged || needsGCode || isFullCircle) {
-          coords.push(`X${this.formatCoordinate(cmd.x)}`);
+          coords.push(`X${this.formatCoordinate(x)}`);
           hasMotion = true;
         }
-        this.currentPosition.x = cmd.x;
+        this.currentPosition.x = x;
       }
-      // Y coordinate  
-      if (cmd.y !== null && cmd.y !== undefined) {
-        const yChanged = Math.abs(cmd.y - this.currentPosition.y) > PRECISION;
+      // Y coordinate
+      if ((cmd.y !== null && cmd.y !== undefined) || (isFullCircle && this.currentPosition.y !== null)) {
+        const y = isFullCircle ? this.currentPosition.y : cmd.y;
+        const yChanged = Math.abs(y - this.currentPosition.y) > PRECISION;
         if (yChanged || needsGCode || isFullCircle) {
-          coords.push(`Y${this.formatCoordinate(cmd.y)}`);
+          coords.push(`Y${this.formatCoordinate(y)}`);
           hasMotion = true;
         }
-        this.currentPosition.y = cmd.y;
+        this.currentPosition.y = y;
       }
       // Z coordinate (helical arcs)
       if (cmd.z !== null && cmd.z !== undefined) {
@@ -612,6 +767,33 @@
       if (coords.length > 0) code += (code ? ' ' : '') + coords.join(' ');
       if (needsGCode) this.modalState.motionMode = gCommand;
       return code;
+    }
+
+    /**
+     * What a control reads from an arc as this post writes it, decided here so the block
+     * leaves nothing to decide. A full circle when its ends meet (isFullCircle), or round to
+     * one point over half a turn. A line when, under half a turn, its ends round to one point,
+     * or it strays from its chord by less than half an output step, where Grbl's angular
+     * epsilon reads a whole turn (grblHAL issue 547); the line is within the output's
+     * resolution of the arc.
+     * @returns {'circle'|'line'|'arc'}
+     */
+    arcAsWritten(cmd) {
+      if (this.isFullCircle(cmd)) return 'circle';
+      const x0 = this.currentPosition.x;
+      const y0 = this.currentPosition.y;
+      const x1 = cmd.x ?? x0;
+      const y1 = cmd.y ?? y0;
+      const cx = x0 + (cmd.i ?? 0);
+      const cy = y0 + (cmd.j ?? 0);
+      const sweep = ROOT.GeometryTessellation.sweepFromPoints(cx, cy, x0, y0, x1, y1, cmd.type === 'ARC_CW', 0);
+      const f = v => this.formatCoordinate(v);
+      const meet = f(x1) === f(x0) && f(y1) === f(y0);
+      if (Math.abs(sweep) > Math.PI) return meet ? 'circle' : 'arc';
+      if (meet) return 'line';
+      const sagitta = Math.hypot(x0 - cx, y0 - cy) * (1 - Math.cos(sweep / 2));
+      const step = 10 ** -this.config.coordinateDecimals / this.outputScale;
+      return sagitta < step / 2 ? 'line' : 'arc';
     }
 
     isFullCircle(cmd) {
@@ -771,6 +953,8 @@
     cancelCannedCycle(options) {
       // Reset modal tracking so next canned cycle emits full parameters
       this.cannedState = {cycleType: null, z: null, r: null, q: null, f: null, dwell: null};
+      // G80 leaves no motion mode on RS-274/NGC and Grbl-family controls: the next move must name its own
+      this.modalState.motionMode = null;
       return 'G80';
     }
 
@@ -928,6 +1112,8 @@
       // rotaryAxisWord is null there and a footer that reads it can
       // never see that the job was a 4th-axis job at all.
       this.rotaryWordUsed = null;
+      this.rotaryPerTurn = null;
+      this.wrappedRotaryActive = false;
       // Absolute Z0, set per program by GCodeGenerator.generate: the datum
       // formatZ adds to every Z, and the lowest Z the control can reach
       // (null where Z0 is touched off and anything goes).

@@ -58,47 +58,32 @@
     },
 
     /**
-     * True when a circular arc from startAngle to endAngle passes through
-     * `angle` (radians). Y-up: clockwise runs toward decreasing angles.
-     * Equal start and end angles are a full circle - the arc reconstructor
-     * stores circular contours inside a compound that way.
+     * Signed area of a closed ring. Y-up: positive = CCW = outer. Arcs,
+     * stored as chords, add their circular segment, (r² / 2)(φ - sin φ)
+     * for a sweep φ, so a ring of one or two arcs keeps its true area
+     * rather than its chords' zero.
+     * @param {Array<{x, y}>} points
+     * @param {Array<Object>} [arcSegments] - the ring's chord arcs
+     * @returns {number}
      */
-    arcPassesAngle(startAngle, endAngle, clockwise, angle) {
-      const TAU = 2 * Math.PI;
-      const a = ((angle % TAU) + TAU) % TAU;
-      const s = ((startAngle % TAU) + TAU) % TAU;
-      const e = ((endAngle % TAU) + TAU) % TAU;
-      if (clockwise) return s > e ? (a <= s && a >= e) : (a <= s || a >= e);
-      return s < e ? (a >= s && a <= e) : (a >= s || a <= e);
-    },
-
-    /**
-     * Grows bounds `b` in place to the axis extremes a circular arc
-     * reaches. The endpoints are not added - callers already hold them.
-     */
-    growBoundsByArc(b, center, radius, startAngle, endAngle, clockwise) {
-      const passes = angle => this.arcPassesAngle(startAngle, endAngle, clockwise, angle);
-      if (passes(0)) b.maxX = Math.max(b.maxX, center.x + radius);
-      if (passes(Math.PI / 2)) b.maxY = Math.max(b.maxY, center.y + radius);
-      if (passes(Math.PI)) b.minX = Math.min(b.minX, center.x - radius);
-      if (passes(3 * Math.PI / 2)) b.minY = Math.min(b.minY, center.y - radius);
-    },
-
-    /** Signed area of a closed point ring. Y-up: positive = CCW = outer. */
-    calculateWinding(points) {
-      if (!points || points.length < 3) return 0;
+    calculateWinding(points, arcSegments = null) {
+      if (!points || points.length === 0) return 0;
       let area = 0;
       const len = points.length;
       for (let i = 0; i < len; i++) {
-        const j = (i === len - 1) ? 0 : i + 1;
-        area += points[i].x * points[j].y;
-        area -= points[j].x * points[i].y;
+        const j = i === len - 1 ? 0 : i + 1;
+        area += points[i].x * points[j].y - points[j].x * points[i].y;
       }
-      return area / 2;
+      area /= 2;
+      for (const arc of arcSegments || []) {
+        const sweep = ROOT.GeometryTessellation.sweepOf(arc);
+        area += arc.radius * arc.radius * (sweep - Math.sin(sweep)) / 2;
+      }
+      return area;
     },
 
-    isClockwise(points) {
-      return this.calculateWinding(points) < 0;
+    isClockwise(points, arcSegments = null) {
+      return this.calculateWinding(points, arcSegments) < 0;
     },
 
     /** XY length of an open polyline. */
@@ -201,6 +186,63 @@
     },
 
     /**
+     * Stadium geometry of an obround-shaped object: centre, cap radius,
+     * cap centres (start/end along the long axis), the unit axis u and
+     * its left normal n. rotation is radians CCW about the centre; an
+     * unrotated obround keeps its exact axis-aligned values.
+     */
+    obroundFrame(prim) {
+      const { x, y } = prim.position;
+      const w = prim.width;
+      const h = prim.height;
+      const horizontal = w > h;
+      const radius = Math.min(w, h) / 2;
+      const center = { x: x + w / 2, y: y + h / 2 };
+      const rotation = prim.rotation;
+      let ux = horizontal ? 1 : 0;
+      let uy = horizontal ? 0 : 1;
+      let start;
+      let end;
+      if (rotation === 0) {
+        start = horizontal ? { x: x + radius, y: center.y } : { x: center.x, y: y + radius };
+        end = horizontal ? { x: x + w - radius, y: center.y } : { x: center.x, y: y + h - radius };
+      } else {
+        const t = rotation + (horizontal ? 0 : Math.PI / 2);
+        const half = Math.abs(w - h) / 2;
+        ux = Math.cos(t);
+        uy = Math.sin(t);
+        start = { x: center.x - ux * half, y: center.y - uy * half };
+        end = { x: center.x + ux * half, y: center.y + uy * half };
+      }
+      return { center, radius, start, end, ux, uy, nx: -uy, ny: ux };
+    },
+
+    /**
+     * Obround under an affine matrix {a, b, c, d, e, f}, as {position,
+     * width, height, rotation}. Null when the matrix shears or scales
+     * unevenly: that turns the caps into ellipses.
+     */
+    transformObround(prim, m) {
+      const sx2 = m.a * m.a + m.b * m.b;
+      const sy2 = m.c * m.c + m.d * m.d;
+      const tol = 1e-9 * Math.max(sx2, sy2);
+      if (Math.abs(sx2 - sy2) > tol || Math.abs(m.a * m.c + m.b * m.d) > tol) return null;
+      const scale = Math.sqrt(sx2);
+      const f = this.obroundFrame(prim);
+      const cx = m.a * f.center.x + m.c * f.center.y + m.e;
+      const cy = m.b * f.center.x + m.d * f.center.y + m.f;
+      const axis = Math.atan2(m.b * f.ux + m.d * f.uy, m.a * f.ux + m.c * f.uy);
+      const width = prim.width * scale;
+      const height = prim.height * scale;
+      return {
+        position: { x: cx - width / 2, y: cy - height / 2 },
+        width,
+        height,
+        rotation: axis - (prim.width > prim.height ? 0 : Math.PI / 2)
+      };
+    },
+
+    /**
      * Point-inside test for a primitive-shaped plain object. Analytic
      * shapes get their exact test; paths use even-odd across ALL
      * contours, so a hole reads as outside.
@@ -212,31 +254,20 @@
         return dx * dx + dy * dy <= prim.radius * prim.radius;
       }
       if (prim.type === 'rectangle') {
-        return pt.x >= prim.position.x && pt.x <= prim.position.x + prim.width
-          && pt.y >= prim.position.y && pt.y <= prim.position.y + prim.height;
+        return pt.x >= prim.position.x && pt.x <= prim.position.x + prim.width &&
+          pt.y >= prim.position.y && pt.y <= prim.position.y + prim.height;
       }
       if (prim.type === 'obround') {
-        const x = prim.position.x, y = prim.position.y;
-        const w = prim.width, h = prim.height;
-        const r = Math.min(w, h) / 2;
-        if (pt.x < x || pt.x > x + w || pt.y < y || pt.y > y + h) return false;
-        if (w > h) {
-          if (pt.x >= x + r && pt.x <= x + w - r) return true;
-          const cap = pt.x < x + r ? { x: x + r, y: y + r } : { x: x + w - r, y: y + r };
-          const dx = pt.x - cap.x, dy = pt.y - cap.y;
-          return dx * dx + dy * dy <= r * r;
-        }
-        if (pt.y >= y + r && pt.y <= y + h - r) return true;
-        const cap = pt.y < y + r ? { x: x + r, y: y + r } : { x: x + r, y: y + h - r };
-        const dx = pt.x - cap.x, dy = pt.y - cap.y;
-        return dx * dx + dy * dy <= r * r;
+        // A stadium is every point within the cap radius of its axis.
+        const f = this.obroundFrame(prim);
+        return this.getSqDistToSegment(pt, f.start, f.end) <= f.radius * f.radius;
       }
       if (!prim.contours) return false;
       // XOR across contours, not per contour: an odd number of
       // enclosing rings is inside, which is the even-odd fill rule.
       let inside = false;
       for (const c of prim.contours) {
-        if (this.pointInPolygon(pt, c.points)) inside = !inside;
+        if (this.pointInPolygon(pt, this.ringPoints(c))) inside = !inside;
       }
       return inside;
     },
@@ -251,16 +282,33 @@
         const dy = pt.y - prim.center.y;
         return Math.abs(Math.sqrt(dx * dx + dy * dy) - prim.radius) <= maxDist;
       }
+      if (prim.type === 'obround') {
+        const f = this.obroundFrame(prim);
+        return Math.abs(Math.sqrt(this.getSqDistToSegment(pt, f.start, f.end)) - f.radius) <= maxDist;
+      }
       if (!prim.contours) return false;
       const maxSq = maxDist * maxDist;
+      // A closed ring's last point joins its first.
+      const closed = prim.properties?.closed !== false;
       for (const c of prim.contours) {
-        const pts = c.points;
+        const pts = this.ringPoints(c);
         if (!pts || pts.length < 2) continue;
-        for (let i = 0; i < pts.length - 1; i++) {
-          if (this.getSqDistToSegment(pt, pts[i], pts[i + 1]) <= maxSq) return true;
+        const edges = closed && pts.length > 2 ? pts.length : pts.length - 1;
+        for (let i = 0; i < edges; i++) {
+          if (this.getSqDistToSegment(pt, pts[i], pts[(i + 1) % pts.length]) <= maxSq) return true;
         }
       }
       return false;
+    },
+
+    /**
+     * A contour's ring as plain points: chord arcs come back tessellated,
+     * so a point test sees the curve rather than its chord.
+     * @param {Object} contour
+     * @returns {Array<{x, y}>}
+     */
+    ringPoints(contour) {
+      return contour.arcSegments?.length ? ROOT.GeometryTessellation.contourArcsToPath(contour).points : contour.points;
     }
   };
 

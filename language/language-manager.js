@@ -576,9 +576,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[LanguageManager] ${message}`, data)
-           : console.log(`[LanguageManager] ${message}`);
+      DebugLog.log('LanguageManager', message, data);
     }
   }
 

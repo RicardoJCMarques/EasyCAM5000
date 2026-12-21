@@ -159,17 +159,14 @@
           // on generators emitting layers shallow→deep and the optimizer's
           // stable phaseRank sort preserving that insertion order.
           (props.roughLayerIndex != null ? `_Z:${props.roughLayerIndex}` : '');
-        let minZ = surfaceZ;
         const first = read(0, this._pt);
         const firstXY = mapPt(first);
         const firstZ = first.z + surfaceZ;
-        if (firstZ < minZ) minZ = firstZ;
         plan.metadata.entryPoint = { x: firstXY.x, y: firstXY.y, z: firstZ };
         let prevX = first.x, prevY = first.y, prevZ = first.z;
         for (let i = 1; i < count; i++) {
           const raw = read(i, this._pt);
           const z = raw.z + surfaceZ;
-          if (z < minZ) minZ = z;
           // Slope-gated feed: descending AND steeper than the
           // gate angle → plunge rate. Ascents and shallow moves
           // stay at cutting feed. (dz on raw z - the constant
@@ -186,13 +183,10 @@
         const lastXY = mapPt(last);
         plan.metadata.exitPoint = { x: lastXY.x, y: lastXY.y, z: lastZ };
         // cutDepth = 0 keeps all 3D chains in ONE Z-level group
-        // (groupByZLevel keys on cutDepth) so nearest-neighbor
-        // ordering works across chains. True deepest point lives
-        // in minZ; per-command Z is what the export-depth
-        // validator actually checks.
+        // (groupByZLevel keys on cutDepth) so nearest-neighbor ordering
+        // works across chains; per-command Z is what the export-depth
+        // validator checks.
         plan.metadata.cutDepth = 0;
-        plan.metadata.finalDepth = minZ;
-        plan.metadata.minZ = minZ;
         plan.metadata.optimization = {
           linkType: 'rapid',
           // Copy, never alias metadata.entryPoint: simplify3DSegments

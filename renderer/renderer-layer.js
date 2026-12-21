@@ -129,85 +129,80 @@
     // ────────────────────────────────────────────────────────────────────────
 
     renderVisibleLayers() {
-      const orderedLayers = this.getOrderedLayers();
-
-      // Per-type copper source layer counts for multi-file transparency
-      const copperSourceCounts = { isolation: 0, clearing: 0 };
-      for (const layer of orderedLayers) {
-        if (!layer.visible) continue;
-        const isSource = !layer.isOffset && !layer.isPreview && layer.type !== 'offset' && layer.type !== 'preview' && layer.type !== 'fused';
-        if (isSource && layer.type in copperSourceCounts) copperSourceCounts[layer.type]++;
-      }
-
-      // Save the world-space view bounds once. Swap them out per-layer
-      // when a layer has its own transform (drag-moved shapes), so the
-      // type-specific renderers' viewport-culling tests compare against
-      // bounds in the same coordinate frame as entry.bounds (local).
+      // Layer-level culling stays in world space; drawInLayerFrame moves the
+      // per-primitive tests into a transformed layer's own frame.
       const worldViewBounds = this.core.frameCache.viewBounds;
-
-      for (const layer of orderedLayers) {
-        if (!layer.visible) continue;
-
+      for (const layer of this.getOrderedLayers()) {
         // Non-finite guard: one NaN primitive poisons layer bounds and
         // every downstream fit/cull. Skip the layer loudly instead of
         // drawing nothing.
         const layerBounds = layer.bounds;
-        if (layerBounds && !(Number.isFinite(layerBounds.minX) && Number.isFinite(layerBounds.maxX) &&
-          Number.isFinite(layerBounds.minY) && Number.isFinite(layerBounds.maxY))) {
-            console.warn(`[Render] Skipped layer "${layer.name || layer.type}" - non-finite geometry bounds.`);
-            this.core.renderStats.skippedPrimitives += layer.primitives.length;
-            continue;
+        if (layerBounds && !(Number.isFinite(layerBounds.minX) && Number.isFinite(layerBounds.maxX) && Number.isFinite(layerBounds.minY) && Number.isFinite(layerBounds.maxY))) {
+          console.warn(`[Render] Skipped layer "${layer.name || layer.type}" - non-finite geometry bounds.`);
+          this.core.renderStats.skippedPrimitives += layer.primitives.length;
+          continue;
         }
-
         // Centralized layer-level culling (always world space)
         if (layerBounds && !this.core.boundsIntersect(layerBounds, worldViewBounds)) {
           this.core.renderStats.primitives += layer.primitives.length;
           this.core.renderStats.skippedPrimitives += layer.primitives.length;
           continue;
         }
-
         const isStencil = layer.type === 'stencil' || layer.operationType === 'stencil';
-        // REVIEW - There has to be a more efficient way to deal with stencil rendering?
-        const isKnifeStencil = isStencil && (layer.metadata?.isKnife || (layer.metadata?.cornerRadius !== undefined && !layer.metadata?.toolDiameter) || layer.metadata?.strategy === 'knife');
+        // REVIEW - There has to be a more efficient way to deal with stencil rendering? -> The tests run per layer per frame, not per primitive, so the cost is small. The weak part is classifying by metadata shape (cornerRadius present, no toolDiameter). TODO? - Stamp a render mode in addLayer and dispatch on it?
+        const isKnifeStencil = isStencil && layer.metadata?.isKnife === true;
         const isStencilSource = isStencil && !layer.isOffset && !layer.isPreview && layer.type !== 'offset' && layer.type !== 'preview';
+        this.drawInLayerFrame(layer, () => {
+          // Dispatch to renderer
+          if (layer.isHatch) {
+            this.renderHatchLayerBatched(layer);
+          } else if (isStencilSource) {
+            this.renderStencilSourceImmediate(layer);
+          } else if (isKnifeStencil) {
+            this.renderStencilGeneratedImmediate(layer);
+          } else if (layer.metadata?.strategy === 'filled') {
+            this.renderFilledLayerImmediate(layer);
+          } else if (layer.isOffset || layer.type === 'offset') {
+            this.renderOffsetLayerImmediate(layer);
+          } else if (layer.isPreview || layer.type === 'preview') {
+            this.renderPreviewLayerImmediate(layer);
+          } else {
+            this.renderSourceLayerImmediate(layer);
+          }
+        });
+      }
+    }
 
-        // EasyShape5000: per-layer world transform.
-        // EasyTrace5000: layers have no transform so this branch
-        // is skipped entirely (no save/restore cost).
-        const hasLayerTransform = !!layer.transform;
-        if (hasLayerTransform) {
-          this.ctx.save();
-          const m = layer.transform;
-          this.ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-
-          // Transform view bounds into this layer's local frame so
-          // viewport culling works.
-          const inv = TransformMath.invert(m);
-          if (inv) this.core.frameCache.viewBounds = TransformMath.transformBounds(inv, worldViewBounds);
-        }
-
-        // Dispatch to renderer
-        if (layer.isHatch) {
-          this.renderHatchLayerBatched(layer);
-        } else if (isStencilSource) {
-          this.renderStencilSourceImmediate(layer);
-        } else if (isKnifeStencil && !isStencilSource) {
-          this.renderStencilGeneratedImmediate(layer);
-        } else if (layer.metadata?.strategy === 'filled') {
-          this.renderFilledLayerImmediate(layer);
-        } else if (layer.isOffset || layer.type === 'offset') {
-          this.renderOffsetLayerImmediate(layer);
-        } else if (layer.isPreview || layer.type === 'preview') {
-          this.renderPreviewLayerImmediate(layer);
-        } else {
-          this.renderSourceLayerImmediate(layer);
-        }
-
-        if (hasLayerTransform) {
-          this.ctx.restore();
-          // Restore world-space view bounds for subsequent layers.
-          this.core.frameCache.viewBounds = worldViewBounds;
-        }
+    /**
+     * Runs `draw` in a layer's own frame. An EasyShape layer carries its
+     * shape's transform: the context takes it, and the frame cache moves
+     * into local units - the view bounds, so culling compares like with
+     * like, and the hairline widths, which would otherwise grow with the
+     * shape's scale. EasyTrace layers carry none and pay nothing.
+     * @param {Object} layer
+     * @param {(scale: number) => void} draw - scale: the layer's scale magnitude, 1 without a transform
+     */
+    drawInLayerFrame(layer, draw) {
+      const m = layer.transform;
+      if (!m) {
+        draw(1);
+        return;
+      }
+      const fc = this.core.frameCache;
+      const world = { invScale: fc.invScale, minWorldWidth: fc.minWorldWidth, viewBounds: fc.viewBounds };
+      // The magnitude buildLayerBoundsCache sizes LOD with.
+      const scale = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) || 1;
+      const inv = TransformMath.invert(m);
+      this.ctx.save();
+      this.ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      if (inv) fc.viewBounds = TransformMath.transformBounds(inv, world.viewBounds);
+      fc.invScale = world.invScale / scale;
+      fc.minWorldWidth = world.minWorldWidth / scale;
+      try {
+        draw(scale);
+      } finally {
+        this.ctx.restore();
+        Object.assign(fc, world);
       }
     }
 
@@ -536,22 +531,21 @@
     // ────────────────────────────────────────────────────────────────────────
 
     renderWireframeMode() {
-      // Set Wireframe State Once
+      const width = this.core.getWireframeStrokeWidth();
       this.ctx.strokeStyle = this.core.colors.debug.wireframe;
-      this.ctx.lineWidth = this.core.getWireframeStrokeWidth();
       this.ctx.fillStyle = 'transparent';
       this.ctx.setLineDash([]);
-
-      this.layers.forEach(layer => {
-        if (!layer.visible) return;
-        for (const entry of layer.renderCache.entries) {
-          if (!this.acceptPrimitive(layer, entry, { lod: false })) continue;
-          // Direct Immediate Draw
-          this.primitiveRenderer.drawPrimitivePath(entry.primitive);
-          this.ctx.stroke();
-          this.core.renderStats.drawCalls++;
-        }
-      });
+      for (const layer of this.getOrderedLayers()) {
+        this.drawInLayerFrame(layer, scale => {
+          this.ctx.lineWidth = width / scale;
+          for (const entry of layer.renderCache.entries) {
+            if (!this.acceptPrimitive(layer, entry, { lod: false })) continue;
+            this.primitiveRenderer.drawPrimitivePath(entry.primitive);
+            this.ctx.stroke();
+            this.core.renderStats.drawCalls++;
+          }
+        });
+      }
     }
 
     // ────────────────────────────────────────────────────────────────────────
@@ -602,7 +596,7 @@
             if (hasReconstruction && prim.properties?.reconstructed) continue;
 
             if (!hasReconstruction && prim.properties?.reconstructed) {
-              const segments = GeometryTessellation.getOptimalSegments(prim.radius, 'circle');
+              const segments = GeometryTessellation.getOptimalSegments(prim.radius);
               const step = (2 * Math.PI) / segments;
               for (let s = 0; s < segments; s++) {
                 const angle = s * step;
@@ -644,14 +638,8 @@
             if (!hasReconstruction && hasArcs) {
               for (const arc of arcs) {
                 if (!arc.center || !arc.radius) continue;
-
-                let sweep = arc.sweepAngle;
-                if (sweep === undefined) {
-                  sweep = arc.endAngle - arc.startAngle;
-                  if (arc.clockwise && sweep > 0) sweep -= 2 * Math.PI;
-                  else if (!arc.clockwise && sweep < 0) sweep += 2 * Math.PI;
-                }
-                const fullCircleSegs = GeometryTessellation.getOptimalSegments(arc.radius, 'arc');
+                const sweep = GeometryTessellation.sweepOf(arc);
+                const fullCircleSegs = GeometryTessellation.getOptimalSegments(arc.radius);
                 const arcSegs = Math.max(2, Math.ceil(fullCircleSegs * Math.abs(sweep) / (2 * Math.PI)));
                 for (let s = 1; s < arcSegs; s++) {
                   const t = s / arcSegs;
@@ -688,18 +676,8 @@
                 arc.center.x + arc.radius * Math.cos(arc.startAngle),
                 arc.center.y + arc.radius * Math.sin(arc.startAngle)
               );
-              if (arc.sweepAngle !== undefined) {
-                this.ctx.arc(
-                  arc.center.x, arc.center.y, arc.radius,
-                  arc.startAngle, arc.startAngle + arc.sweepAngle,
-                  arc.sweepAngle < 0
-                );
-              } else {
-                this.ctx.arc(
-                  arc.center.x, arc.center.y, arc.radius,
-                  arc.startAngle, arc.endAngle, arc.clockwise
-                );
-              }
+              const sweep = GeometryTessellation.sweepOf(arc);
+              this.ctx.arc(arc.center.x, arc.center.y, arc.radius, arc.startAngle, arc.startAngle + sweep, sweep < 0);
             }
           }
         }

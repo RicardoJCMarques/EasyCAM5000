@@ -251,7 +251,7 @@
         const iy1 = Math.min(rows - 1, Math.ceil((tyMax - minY) / cellSize));
 
         const invDenom = 1 / denom;
-        const EPS = -1e-6; // slight tolerance so shared edges have no seam gaps // REVIEW - Same as coordinate EPSILON?
+        const EPS = -1e-6; // slight tolerance so shared edges have no seam gaps
 
         for (let iy = iy0; iy <= iy1; iy++) {
           const py = minY + iy * cellSize;

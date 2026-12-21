@@ -94,7 +94,8 @@
         }
         // Expand bounds for arc segments
         for (const seg of contour.arcSegments || []) {
-          GeometryPoints.growBoundsByArc(b, seg.center, seg.radius, seg.startAngle, seg.endAngle, seg.clockwise);
+          const sweep = GeometryTessellation.sweepOf(seg);
+          GeometryTessellation.arcExtents(b, seg.center.x, seg.center.y, seg.radius, seg.startAngle, sweep);
         }
       }
       if (!Number.isFinite(b.minX)) {
@@ -158,34 +159,86 @@
       this.width = width;
       this.height = height;
     }
+
     calculateBounds() {
       this.bounds = boxBounds(this);
     }
   }
 
-  /** ObroundPrimitive - analytic obround */
+  /**
+   * ObroundPrimitive - analytic obround (stadium). rotation is radians
+   * CCW about the centre, applied to the axis-aligned box that position,
+   * width and height describe. It is stored canonical: a half turn is
+   * the same stadium and a quarter turn swaps width and height, so
+   * rotation is 0 or strictly between the axes.
+   */
   class ObroundPrimitive extends RenderPrimitive {
-    constructor(position, width, height, properties = {}) {
+    constructor(position, width, height, properties = {}, rotation = 0) {
       super('obround', properties);
+      const eps = C.precision.epsilon;
+      let rot = Number.isFinite(rotation) ? rotation % Math.PI : 0;
+      if (rot < 0) rot += Math.PI;
+      if (Math.abs(rot - Math.PI / 2) < eps) {
+        const cx = position.x + width / 2;
+        const cy = position.y + height / 2;
+        [width, height] = [height, width];
+        position = { x: cx - width / 2, y: cy - height / 2 };
+        rot = 0;
+      } else if (rot < eps || Math.PI - rot < eps) {
+        rot = 0;
+      }
       this.position = position;
       this.width = width;
       this.height = height;
+      this.rotation = rot;
       this.isCircular = Math.abs(width - height) < C.precision.coordinate;
     }
+
     calculateBounds() {
-      this.bounds = boxBounds(this);
+      if (this.rotation === 0) {
+        this.bounds = boxBounds(this);
+        return;
+      }
+      const f = GeometryPoints.obroundFrame(this);
+      const half = this.properties.stroke && this.properties.strokeWidth ? this.properties.strokeWidth / 2 : 0;
+      const r = f.radius + half;
+      this.bounds = {
+        minX: Math.min(f.start.x, f.end.x) - r,
+        minY: Math.min(f.start.y, f.end.y) - r,
+        maxX: Math.max(f.start.x, f.end.x) + r,
+        maxY: Math.max(f.start.y, f.end.y) + r
+      };
+    }
+
+    /** Slot of the given diameter whose cap centres are start and end. */
+    static fromSlot(start, end, diameter, properties = {}) {
+      const width = Math.hypot(end.x - start.x, end.y - start.y) + diameter;
+      const cx = (start.x + end.x) / 2;
+      const cy = (start.y + end.y) / 2;
+      return new ObroundPrimitive(
+        { x: cx - width / 2, y: cy - diameter / 2 },
+        width,
+        diameter,
+        properties,
+        Math.atan2(end.y - start.y, end.x - start.x)
+      );
     }
   }
 
-  /** ArcPrimitive - analytic circular arc */
+  /**
+   * ArcPrimitive - analytic circular arc. A reader that knows its sweep (one read from end
+   * points) passes it; a full circle must, since its angles are equal. See
+   * GeometryTessellation.sweepOf.
+   */
   class ArcPrimitive extends RenderPrimitive {
-    constructor(center, radius, startAngle, endAngle, clockwise, properties = {}) {
+    constructor(center, radius, startAngle, endAngle, clockwise, properties = {}, sweepAngle = null) {
       super('arc', properties);
       this.center = center;
       this.radius = radius;
       this.startAngle = startAngle;
       this.endAngle = endAngle;
       this.clockwise = clockwise;
+      if (Number.isFinite(sweepAngle)) this.sweepAngle = sweepAngle;
       this.startPoint = {
         x: center.x + radius * Math.cos(startAngle),
         y: center.y + radius * Math.sin(startAngle)
@@ -203,7 +256,8 @@
         maxX: Math.max(this.startPoint.x, this.endPoint.x),
         maxY: Math.max(this.startPoint.y, this.endPoint.y)
       };
-      GeometryPoints.growBoundsByArc(b, this.center, this.radius, this.startAngle, this.endAngle, this.clockwise);
+      const sweep = GeometryTessellation.sweepOf(this);
+      GeometryTessellation.arcExtents(b, this.center.x, this.center.y, this.radius, this.startAngle, sweep);
       // Expand by stroke width if stroked
       if (this.properties.stroke && this.properties.strokeWidth) {
         const halfStroke = this.properties.strokeWidth / 2;

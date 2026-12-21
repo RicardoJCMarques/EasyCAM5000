@@ -11,7 +11,6 @@
     "app": "EasyTrace5000",
     "version": "1.2"
   },
-  "clipper2scale": 10000,
   "chains": {
     "2d": {
       "stages": ["geometry", "output"],
@@ -28,14 +27,16 @@
       "toolSizing": "effective",
       "extensions": [".gbr", ".ger", ".gtl", ".gbl", ".gbx", ".svg"],
       "defaultTool": "vbit_45deg_0.2mm",
-      "machineClasses": { "router": "2.5d", "laser": "2d" }
+      "machineClasses": { "router": "2.5d", "laser": "2d" },
+      "defaults": { "multiDepth": false }
     },
     "clearing": {
       "handler": "TraceClearingHandler",
       "toolSizing": "effective",
       "extensions": [".gbr", ".ger", ".gtl", ".gbl", ".gbx", ".svg"],
       "defaultTool": "em_0.8mm_flat",
-      "machineClasses": { "router": "2.5d", "laser": "2d" }
+      "machineClasses": { "router": "2.5d", "laser": "2d" },
+      "defaults": { "multiDepth": false }
     },
     "drill": {
       "handler": "DrillHandler",
@@ -57,7 +58,8 @@
       "handler": "TraceStencilHandler",
       "extensions": [".gbr", ".ger", ".gtp", ".gbp", ".gts", ".gbs", ".svg"],
       "defaultTool": "em_0.5mm_flat",
-      "machineClasses": { "router": "2.5d", "knife": "2d" }
+      "machineClasses": { "router": "2.5d", "knife": "2d" },
+      "defaults": { "multiDepth": false }
     }
   },
   "examples": {
@@ -85,6 +87,7 @@
     }
   },
   "ui": {
+    "layers3d": ["toolpaths", "stock", "workholding", "geometry", "transformCue"],
     "exportOrder": ["isolation", "clearing", "drill", "cutout", "stencil"],
     "categories": [
       "post",
@@ -117,8 +120,8 @@
       { "combo": "1", "action": "cycleCategory", "args": ["isolation"] },
       { "combo": "2", "action": "cycleCategory", "args": ["drill"] },
       { "combo": "3", "action": "cycleCategory", "args": ["clearing"] },
-      { "combo": "4", "action": "cycleCategory", "args": ["stencil"] },
-      { "combo": "5", "action": "cycleCategory", "args": ["cutout"] }
+      { "combo": "4", "action": "cycleCategory", "args": ["cutout"] },
+      { "combo": "5", "action": "cycleCategory", "args": ["stencil"] }
     ]
   },
   "machineParameters": {
@@ -169,6 +172,14 @@
       "category": "tool",
       "conditional": "!drillMultiTool",
       "operationTypes": ["isolation", "clearing", "cutout", "drill", "stencil"]
+    },
+    "drillPointComp": {
+      "type": "checkbox",
+      "stage": "geometry",
+      "category": "tool",
+      "operationTypes": "drill",
+      "default": false,
+      "conditional": "!drillMultiTool"
     },
     "passes": {
       "type": "number",

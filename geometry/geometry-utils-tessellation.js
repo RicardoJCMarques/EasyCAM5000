@@ -28,67 +28,132 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
-  // Béziers carry no radius to size their segment count by; elliptical
-  // arcs size by targetLength down to this floor.
-  const BEZIER_SEGMENTS = 32;
+  // Chords per full turn come in multiples of this: a vertex on every
+  // quadrant point, so a circle's extremes are vertices.
+  const TURN_STEP = 16;
+  // Fewest chords for an elliptical arc, however small.
   const MIN_ELLIPTICAL_SEGMENTS = 8;
+  // Display arcs: fewest pieces per full turn, so a small circle stays round, and most for one arc
+  const ARC_MIN_PER_TURN = 48;
+  const ARC_MAX_STEPS = 2048;
+  const TAU = 2 * Math.PI;
+  // Display arcs: the furthest a baked chord strays from its arc, mm. Baked geometry cannot
+  // re-flatten on zoom the way ctx.arc() does, so this keeps circles round up close.
+  const ARC_SAGITTA = 0.02;
+  // End points closer than this, as a file writes them, are one point
+  const TEXT_COINCIDENT = 1e-9;
 
+  // NOTE - The viewer page loads this module without PathPrimitive, ArcPrimitive, GeometryPoints
+  // or globalCurveRegistry: code on that page may call only arcSteps and sweepFromPoints
   const GeometryTessellation = {
-    calculateSegments(radius, targetLength, minSegments, maxSegments) {
-      const minSeg = C.geometry.segments.defaultMinSegments;
+    TEXT_COINCIDENT,
 
-      // For zero/negative radius, return the minimum valid count.
-      if (radius <= 0) return Math.max(minSeg, Math.ceil(minSegments / minSeg) * minSeg);
+    // Arc rules
 
-      // Adjust boundaries to be multiples of 8, ensuring a valid range.
-      const min = Math.max(minSeg, Math.ceil(minSegments / minSeg) * minSeg);
-      const max = Math.floor(maxSegments / minSeg) * minSeg;
-
-      // If adjusted boundaries are invalid (e.g., min > max), return the minimum.
-      if (min > max) return min;
-
-      const circumference = 2 * Math.PI * radius;
-      const desiredSegments = circumference / targetLength;
-
-      // Round the ideal segment count to the nearest multiple of 8.
-      let calculatedSegments = Math.round(desiredSegments / minSeg) * minSeg;
-
-      // Clamp the result within the adjusted boundaries. The final value will always be a multiple of 8 within the valid range.
-      const finalSegments = Math.max(min, Math.min(max, calculatedSegments));
-      return finalSegments;
+    /**
+     * The geometry rule, for an arc that is stored: an arcSegment, an ArcPrimitive. An explicit
+     * sweepAngle is the truth, and a full circle is only ever an explicit ±2π, since its angles
+     * cannot express one. Without one, the angles fold toward the direction, and angles that are
+     * equal, or a whole turn apart, are no sweep. Whatever reads an arc from its end points
+     * decides a full circle there, with sweepFromPoints, and stores the sweep: do not add a
+     * second geometric test here.
+     * Pass angles and direction from the same frame: a mirrored direction with unmirrored angles
+     * folds into the other half-plane, which changes the magnitude, not just the sign.
+     * @param {{sweepAngle?: number, startAngle: number, endAngle: number, clockwise: boolean}} arc
+     * @returns {number} radians, negative clockwise
+     */
+    sweepOf(arc) {
+      if (Number.isFinite(arc.sweepAngle)) return arc.sweepAngle;
+      let sweep = (arc.endAngle - arc.startAngle) % TAU;
+      if (arc.clockwise && sweep > 0) sweep -= TAU;
+      else if (!arc.clockwise && sweep < 0) sweep += TAU;
+      return sweep;
     },
 
     /**
-     * PIPELINE tessellation. Feeds Clipper and then ArcReconstructor,
-     * which recovers analytic arcs from these points - the 0.01mm
-     * targetLength is an input contract for that recovery, not a quality
-     * preference. Display tessellation is a different rule entirely:
-     * see renderer3d-toolpath.js arcSegmentCount (sagitta-bounded).
+     * The motion rule, for an arc read from its end points: a G-code block, a Gerber arc, a plan
+     * command. The signed sweep from (u0, v0) to (u1, v1) round (cu, cv), and a whole turn when
+     * the end points lie within `coincident` of each other, as LinuxCNC reads them. Callers pass
+     * the threshold their numbers carry: TEXT_COINCIDENT for coordinates as a file writes them,
+     * precision.coordinate for plans. Turns past the first (a P word) are the caller's.
+     * @returns {number} radians, negative clockwise
      */
-    getOptimalSegments(radius, type) {
-      const config = C.geometry.segments;
-      const finalTargetLength = config.targetLength;
-      let finalMin, finalMax;
+    sweepFromPoints(cu, cv, u0, v0, u1, v1, clockwise, coincident) {
+      if (Math.hypot(u1 - u0, v1 - v0) <= coincident) return clockwise ? -TAU : TAU;
+      let sweep = Math.atan2(v1 - cv, u1 - cu) - Math.atan2(v0 - cv, u0 - cu);
+      if (clockwise && sweep >= 0) sweep -= TAU;
+      else if (!clockwise && sweep <= 0) sweep += TAU;
+      return sweep;
+    },
 
-      if (type === 'circle') {
-        finalMin = config.minCircle;
-        finalMax = config.maxCircle;
-      } else if (type === 'arc') {
-        finalMin = config.minArc;
-        finalMax = config.maxArc;
-      } else if (type === 'end_cap') {
-        finalMin = config.minEndCap;
-        finalMax = config.maxEndCap;
-      } else {
-        // Default fallback
-        finalMin = config.defaultFallbackSegments.min;
-        finalMax = config.defaultFallbackSegments.max;
-      }
+    /**
+     * Whether an arc from angle a0 over a signed sweep passes `angle`. Y-up: a negative sweep
+     * runs toward decreasing angles.
+     */
+    arcPasses(a0, sweep, angle) {
+      if (Math.abs(sweep) >= TAU) return true;
+      const along = sweep >= 0 ? angle - a0 : a0 - angle;
+      return ((along % TAU) + TAU) % TAU <= Math.abs(sweep);
+    },
 
-      return this.calculateSegments(radius, finalTargetLength, finalMin, finalMax);
+    /**
+     * Grows bounds {minX, minY, maxX, maxY} in place to the axis extremes an arc reaches, from
+     * angle a0 over a signed sweep. Its end points are the caller's.
+     */
+    arcExtents(bounds, cx, cy, radius, a0, sweep) {
+      if (this.arcPasses(a0, sweep, 0)) bounds.maxX = Math.max(bounds.maxX, cx + radius);
+      if (this.arcPasses(a0, sweep, Math.PI / 2)) bounds.maxY = Math.max(bounds.maxY, cy + radius);
+      if (this.arcPasses(a0, sweep, Math.PI)) bounds.minX = Math.min(bounds.minX, cx - radius);
+      if (this.arcPasses(a0, sweep, -Math.PI / 2)) bounds.minY = Math.min(bounds.minY, cy - radius);
+    },
+
+    /**
+     * Chords an arc of `sweep` radians needs so none strays more than
+     * `tolerance` from it: each chord may span 2·acos(1 - tolerance / r).
+     * @param {number} radius
+     * @param {number} sweep - radians, either sign
+     * @param {number} tolerance - mm
+     * @returns {number} at least 1
+     */
+    sagittaSegments(radius, sweep, tolerance) {
+      const s = Math.abs(sweep);
+      if (!(radius > tolerance) || !(s > 0)) return 1;
+      return Math.max(1, Math.ceil(s / (2 * Math.acos(1 - tolerance / radius))));
+    },
+
+    /**
+     * DISPLAY tessellation: pieces for an arc of `sweep` radians, none further
+     * than `sagitta` from it - baked geometry cannot re-flatten on zoom the way
+     * ctx.arc() does. The floor is per turn and chord length never lowers the
+     * count, so a small circle is as round as a quarter of it. Shared so the 3D
+     * views and program walks cut arcs alike.
+     * @param {number} radius - mm
+     * @param {number} sweep - radians, either sign
+     * @returns {number} at least 2
+     */
+    arcSteps(radius, sweep) {
+      const s = Math.abs(sweep);
+      const floor = Math.max(2, Math.ceil(ARC_MIN_PER_TURN * s / (2 * Math.PI)));
+      if (!(radius > 0 && s > 0)) return floor;
+      const ratio = Math.max(-1, Math.min(1, 1 - ARC_SAGITTA / radius));
+      const maxStep = 2 * Math.acos(ratio);
+      const bySagitta = maxStep > 1e-9 ? Math.ceil(s / maxStep) : ARC_MAX_STEPS;
+      return Math.min(ARC_MAX_STEPS, Math.max(floor, bySagitta));
+    },
+
+    /**
+     * PIPELINE tessellation: chords per full turn at geometry.segments
+     * tolerance, a multiple of TURN_STEP within [minPerTurn, maxPerTurn].
+     * Feeds Clipper; ArcReconstructor recovers the analytic arcs after.
+     * Display tessellation is a different rule: arcSteps.
+     * @param {number} radius
+     * @returns {number}
+     */
+    getOptimalSegments(radius) {
+      const cfg = C.geometry.segments;
+      const n = Math.ceil(this.sagittaSegments(radius, 2 * Math.PI, cfg.tolerance) / TURN_STEP) * TURN_STEP;
+      return Math.max(cfg.minPerTurn, Math.min(cfg.maxPerTurn, n));
     },
 
     /**
@@ -96,16 +161,36 @@
      * circle count scaled by sweep. Floor of 2 keeps a hairline arc a
      * segment rather than a point.
      */
-    arcSegmentsFor(radius,sweep) {
-      const full = this.getOptimalSegments(radius, "arc");
-      return Math.max(2, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)))
+    arcSegmentsFor(radius, sweep) {
+      const full = this.getOptimalSegments(radius);
+      return Math.max(2, Math.ceil(full * Math.abs(sweep) / (2 * Math.PI)));
+    },
+
+    /**
+     * Uniform steps a Bézier needs to stay within geometry.segments
+     * tolerance (Wang's bound): n = sqrt(d(d - 1) / 8 · M / tolerance),
+     * with d the degree and M the largest second difference of the
+     * control points. Capped at maxPerTurn.
+     * @param {Array<{x, y}>} p - 3 or 4 control points
+     * @returns {number}
+     */
+    bezierSegments(p) {
+      const cfg = C.geometry.segments;
+      const d = p.length - 1;
+      let m = 0;
+      for (let i = 0; i + 2 < p.length; i++) {
+        m = Math.max(m, Math.hypot(p[i].x - 2 * p[i + 1].x + p[i + 2].x, p[i].y - 2 * p[i + 1].y + p[i + 2].y));
+      }
+      return Math.min(cfg.maxPerTurn, Math.max(1, Math.ceil(Math.sqrt(d * (d - 1) / 8 * m / cfg.tolerance))));
     },
 
     tessellateCubicBezier(p0, p1, p2, p3) {
-      const a = [], t = BEZIER_SEGMENTS; // 't' is segment count
+      const a = [];
+      const t = this.bezierSegments([p0, p1, p2, p3]);
       // This loop starts at 0, so it *includes* the start point
       for (let s = 0; s <= t; s++) {
-        const e = s / t, o = 1 - e;
+        const e = s / t;
+        const o = 1 - e;
         a.push({
           x: o * o * o * p0.x + 3 * o * o * e * p1.x + 3 * o * e * e * p2.x + e * e * e * p3.x,
           y: o * o * o * p0.y + 3 * o * o * e * p1.y + 3 * o * e * e * p2.y + e * e * e * p3.y
@@ -115,14 +200,13 @@
     },
 
     tessellateQuadraticBezier(p0, p1, p2) {
-      const a = [], t = BEZIER_SEGMENTS;
+      const a = [];
+      const t = this.bezierSegments([p0, p1, p2]);
       // This loop starts at 0, so it *includes* the start point
       for (let s = 0; s <= t; s++) {
-        const e = s / t, o = 1 - e;
-        a.push({
-          x: o * o * p0.x + 2 * o * e * p1.x + e * e * p2.x,
-          y: o * o * p0.y + 2 * o * e * p1.y + e * e * p2.y
-        });
+        const e = s / t;
+        const o = 1 - e;
+        a.push({ x: o * o * p0.x + 2 * o * e * p1.x + e * e * p2.x, y: o * o * p0.y + 2 * o * e * p1.y + e * e * p2.y });
       }
       return a;
     },
@@ -157,10 +241,9 @@
       let m = I([(r - M) / rx, (h - g) / ry], [(-r - M) / rx, (-h - g) / ry]);
       if (fS === 0 && m > 0) m -= 2 * Math.PI;
       else if (fS === 1 && m < 0) m += 2 * Math.PI;
-      const targetLength = C.geometry.segments.targetLength;
-      const approxArcLength = Math.abs(m) * ((rx + ry) / 2);
-      const minSegs = MIN_ELLIPTICAL_SEGMENTS;
-      const k = Math.max(minSegs, Math.ceil(approxArcLength / targetLength));
+      // Uniform parameter steps stray most at the ends of the major axis,
+      // exactly as far as on a circle of the larger radius.
+      const k = Math.max(MIN_ELLIPTICAL_SEGMENTS, this.arcSegmentsFor(Math.max(rx, ry), m));
       const P = [];
       // This loop starts at 0, so it *includes* the start point
       for (let t = 0; t <= k; t++) {
@@ -175,9 +258,8 @@
 
     // Analytic primitive -> PathPrimitive
 
-    // Converts a circle to a PathPrimitive with arc segment metadata.
     circleToPath(primitive) {
-      const segments = this.getOptimalSegments(primitive.radius, 'circle');
+      const segments = this.getOptimalSegments(primitive.radius);
       const points = [];
       const arcSegments = [];
       const isHole = primitive.properties?.polarity === 'clear';
@@ -226,165 +308,54 @@
         arcSegments: arcSegments,
         curveIds: curveId ? [curveId] : []
       };
-      return new PathPrimitive([contour], {
-        ...primitive.properties,
-        originalType: 'circle',
-        closed: true,
-        fill: true
-      });
+      return new PathPrimitive([contour], {...primitive.properties, closed: true, fill: true});
     },
 
-    // Converts an obround to a PathPrimitive with arc metadata for the semicircular caps.
-    // TODO(arc-encoding) - cap arcs are SPAN arcs over capSegs points.
+    /**
+     * Obround → closed PathPrimitive, CHORD encoded on the slot points
+     * pA..pD that GeometryTranslator.getObroundData also uses (pA/pD left
+     * of start → end, pB/pC right). The outer ring runs CCW from pA:
+     * start cap, side, end cap, side. A hole is the same ring reversed,
+     * from pD. A stadium with no straight run is a circle.
+     */
     obroundToPath(primitive) {
-      const { x, y } = primitive.position;
-      const w = primitive.width;
-      const h = primitive.height;
-      const r = Math.min(w, h) / 2;
+      const f = ROOT.GeometryPoints.obroundFrame(primitive);
+      const r = f.radius;
       if (r <= PRECISION) return null;
-
-      const isHorizontal = w > h;
-      const points = [];
-      const arcSegments = [];
-      const curveIds = [];
-
-      // Determine cap centers
-      let cap1Center, cap2Center;
-      if (isHorizontal) {
-        const cy = y + h / 2;
-        cap1Center = { x: x + r, y: cy };
-        cap2Center = { x: x + w - r, y: cy };
-      } else {
-        const cx = x + w / 2;
-        cap1Center = { x: cx, y: y + r };
-        cap2Center = { x: cx, y: y + h - r };
+      if (Math.abs(primitive.width - primitive.height) < PRECISION) {
+        return this.circleToPath({ center: f.center, radius: r, properties: primitive.properties });
       }
-
-      // Register caps
-      const cap1Id = ROOT.globalCurveRegistry.register({ type: 'arc', center: cap1Center, radius: r, clockwise: false, source: 'obround_cap1' });
-      const cap2Id = ROOT.globalCurveRegistry.register({ type: 'arc', center: cap2Center, radius: r, clockwise: false, source: 'obround_cap2' });
-      if (cap1Id) curveIds.push(cap1Id);
-      if (cap2Id) curveIds.push(cap2Id);
-
-      const capSegs = Math.max(8, Math.floor(this.getOptimalSegments(r, 'arc') / 2));
       const isHole = primitive.properties?.polarity === 'clear';
-
-      if (isHorizontal) {
-        if (isHole) {
-          // CW (Hole)
-          points.push({ x: x + r, y: y + h });
-          points.push({ x: x + w - r, y: y + h });
-          const cap2Start = points.length - 1;
-          for (let i = 1; i <= capSegs; i++) {
-            const angle = Math.PI / 2 - Math.PI * i / capSegs;
-            points.push({ x: cap2Center.x + r * Math.cos(angle), y: cap2Center.y + r * Math.sin(angle), curveId: cap2Id });
-          }
-          arcSegments.push({
-            startIndex: cap2Start, endIndex: points.length - 1, center: cap2Center, radius: r,
-            startAngle: Math.PI / 2, endAngle: -Math.PI / 2, clockwise: true, curveId: cap2Id
-          });
-          points.push({ x: x + r, y: y });
-          const cap1Start = points.length - 1;
-          for (let i = 1; i < capSegs; i++) {
-            const angle = -Math.PI / 2 - Math.PI * i / capSegs;
-            points.push({ x: cap1Center.x + r * Math.cos(angle), y: cap1Center.y + r * Math.sin(angle), curveId: cap1Id });
-          }
-          arcSegments.push({
-            startIndex: cap1Start, endIndex: 0, center: cap1Center, radius: r,
-            startAngle: -Math.PI / 2, endAngle: -3 * Math.PI / 2, clockwise: true, curveId: cap1Id
-          });
-        } else {
-          // CCW (Outer)
-          points.push({ x: x + r, y: y });
-          points.push({ x: x + w - r, y: y });
-          const cap2Start = points.length - 1;
-          for (let i = 1; i <= capSegs; i++) {
-            const angle = -Math.PI / 2 + Math.PI * i / capSegs;
-            points.push({ x: cap2Center.x + r * Math.cos(angle), y: cap2Center.y + r * Math.sin(angle), curveId: cap2Id });
-          }
-          arcSegments.push({
-            startIndex: cap2Start, endIndex: points.length - 1, center: cap2Center, radius: r,
-            startAngle: -Math.PI / 2, endAngle: Math.PI / 2, clockwise: false, curveId: cap2Id
-          });
-          points.push({ x: x + r, y: y + h });
-          const cap1Start = points.length - 1;
-          for (let i = 1; i < capSegs; i++) {
-            const angle = Math.PI / 2 + Math.PI * i / capSegs;
-            points.push({ x: cap1Center.x + r * Math.cos(angle), y: cap1Center.y + r * Math.sin(angle), curveId: cap1Id });
-          }
-          arcSegments.push({
-            startIndex: cap1Start, endIndex: 0, center: cap1Center, radius: r,
-            startAngle: Math.PI / 2, endAngle: 3 * Math.PI / 2, clockwise: false, curveId: cap1Id
-          });
-        }
-      } else if (isHole) {
-        // CW (Hole)
-        points.push({ x: x, y: y + r });
-        points.push({ x: x, y: y + h - r });
-        const cap2Start = points.length - 1;
-        for (let i = 1; i <= capSegs; i++) {
-          const angle = Math.PI - Math.PI * i / capSegs;
-          points.push({ x: cap2Center.x + r * Math.cos(angle), y: cap2Center.y + r * Math.sin(angle), curveId: cap2Id });
-        }
-        arcSegments.push({
-          startIndex: cap2Start, endIndex: points.length - 1, center: cap2Center, radius: r,
-          startAngle: Math.PI, endAngle: 0, clockwise: true, curveId: cap2Id
-        });
-        points.push({ x: x + w, y: y + r });
-        const cap1Start = points.length - 1;
-        for (let i = 1; i < capSegs; i++) {
-          const angle = 0 - Math.PI * i / capSegs;
-          points.push({ x: cap1Center.x + r * Math.cos(angle), y: cap1Center.y + r * Math.sin(angle), curveId: cap1Id });
-        }
-        arcSegments.push({
-          startIndex: cap1Start, endIndex: 0, center: cap1Center, radius: r,
-          startAngle: 0, endAngle: -Math.PI, clockwise: true, curveId: cap1Id
-        });
-      } else {
-        // CCW (Outer)
-        points.push({ x: x + w, y: y + r });
-        points.push({ x: x + w, y: y + h - r });
-        const cap2Start = points.length - 1;
-        for (let i = 1; i <= capSegs; i++) {
-          const angle = 0 + Math.PI * i / capSegs;
-          points.push({ x: cap2Center.x + r * Math.cos(angle), y: cap2Center.y + r * Math.sin(angle), curveId: cap2Id });
-        }
-        arcSegments.push({
-          startIndex: cap2Start, endIndex: points.length - 1, center: cap2Center, radius: r,
-          startAngle: 0, endAngle: Math.PI, clockwise: false, curveId: cap2Id
-        });
-        points.push({ x: x, y: y + r });
-        const cap1Start = points.length - 1;
-        for (let i = 1; i < capSegs; i++) {
-          const angle = Math.PI + Math.PI * i / capSegs;
-          points.push({ x: cap1Center.x + r * Math.cos(angle), y: cap1Center.y + r * Math.sin(angle), curveId: cap1Id });
-        }
-        arcSegments.push({
-          startIndex: cap1Start, endIndex: 0, center: cap1Center, radius: r,
-          startAngle: Math.PI, endAngle: 3 * Math.PI, clockwise: false, curveId: cap1Id
-        });
-      }
-
-      const contour = {
-        points: points,
-        isHole: isHole,
-        nestingLevel: 0,
-        parentId: null,
-        arcSegments: arcSegments,
-        curveIds: curveIds
-      };
-
-      return new PathPrimitive([contour], {
-        ...primitive.properties,
-        originalType: 'obround',
-        closed: true,
-        fill: true
+      const startId = ROOT.globalCurveRegistry.register({ type: 'arc', center: f.start, radius: r, clockwise: false, source: 'obround_cap1' });
+      const endId = ROOT.globalCurveRegistry.register({ type: 'arc', center: f.end, radius: r, clockwise: false, source: 'obround_cap2' });
+      const tangent = (cap, side, curveId) => ({ x: cap.x + side * f.nx * r, y: cap.y + side * f.ny * r, curveId });
+      const pA = tangent(f.start, 1, startId);
+      const pB = tangent(f.start, -1, startId);
+      const pC = tangent(f.end, -1, endId);
+      const pD = tangent(f.end, 1, endId);
+      const axis = Math.atan2(f.uy, f.ux);
+      const quarter = Math.PI / 2;
+      const capArc = (startIndex, center, curveId, startAngle, sweepAngle) => ({
+        startIndex,
+        endIndex: startIndex + 1,
+        center,
+        radius: r,
+        startAngle,
+        endAngle: startAngle + sweepAngle,
+        sweepAngle,
+        clockwise: sweepAngle < 0,
+        curveId
       });
+      const points = isHole ? [pD, pC, pB, pA] : [pA, pB, pC, pD];
+      const arcSegments = isHole
+        ? [capArc(0, f.end, endId, axis + quarter, -Math.PI), capArc(2, f.start, startId, axis + 3 * quarter, -Math.PI)]
+        : [capArc(0, f.start, startId, axis + quarter, Math.PI), capArc(2, f.end, endId, axis - quarter, Math.PI)];
+      const contour = { points, isHole, nestingLevel: 0, parentId: null, arcSegments, curveIds: [startId, endId].filter(Boolean) };
+      return new PathPrimitive([contour], { ...primitive.properties, closed: true, fill: true });
     },
 
     rectangleToPoints(primitive, isHole = false) {
       const { x, y } = primitive.position, w = primitive.width, h = primitive.height;
-
       // Clipper2 Y-Up Standard:
       // CCW (Outer): Bottom-Left -> Bottom-Right -> Top-Right -> Top-Left
       // CW (Hole): Bottom-Left -> Top-Left -> Top-Right -> Bottom-Right
@@ -403,35 +374,6 @@
         ];
     },
 
-    arcToPoints(primitive) {
-      const start = primitive.startPoint;
-      const end = primitive.endPoint;
-      const center = primitive.center;
-      const clockwise = primitive.clockwise;
-
-      const radius = Math.sqrt(Math.pow(start.x - center.x, 2) + Math.pow(start.y - center.y, 2));
-      const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
-      const endAngle = Math.atan2(end.y - center.y, end.x - center.x);
-
-      let angleSpan = endAngle - startAngle;
-      if (clockwise) {
-        if (angleSpan > 0) angleSpan -= 2 * Math.PI;
-      } else if (angleSpan < 0) {
-        angleSpan += 2 * Math.PI;
-      }
-
-      const segments = this.getOptimalSegments(radius, 'arc');
-      const points = [];
-      for (let i = 0; i <= segments; i++) {
-        const angle = startAngle + angleSpan * (i / segments);
-        points.push({
-          x: center.x + radius * Math.cos(angle),
-          y: center.y + radius * Math.sin(angle)
-        });
-      }
-      return points;
-    },
-
     bezierToPoints(primitive) {
       return primitive.points.length === 4
         ? this.tessellateCubicBezier(...primitive.points)
@@ -448,79 +390,49 @@
       );
     },
 
-    // Contour arc expansion
-
     /**
-     * Expands arc segments in a contour into tessellated polyline points.
-     * Returns a new contour with no arc metadata - pure polygon suitable for Clipper2.
-     * The original contour is not modified.
-     *
-     * contour.arcSegments carries TWO encodings and they are not
-     * interchangeable - they state different things about contour.points:
-     *  SPAN  (obroundToPath, primitiveToPath 'arc', circleToPath):
-     *        endIndex is beyond startIndex + 1. points is a COMPLETE
-     *        tessellated polygon; arcSegments is analytic annotation on top.
-     *        Safe to hand straight to Clipper, computeBounds, canvas fill
-     *        and the SVG exporters.
-     *  CHORD (parsers, ArcReconstructor.reconstructSingleContour):
-     *        endIndex === startIndex + 1, no points between. The
-     *        tessellation was DROPPED. points alone is lossy and every
-     *        consumer must come through here or read arcSegments itself.
-     * This function accepts both and re-tessellates either way, so a span's
-     * interior points are redundant for this consumer specifically - that is
-     * not a licence to emit chord where a raw points reader is downstream.
+     * Contour with analytic arcs → dense polygon, as a new contour with no
+     * arc metadata; the original is not modified. Every arcSegment is a
+     * CHORD: it joins points[startIndex] to points[endIndex], the next
+     * vertex (0 for the arc that closes the ring), and points holds no
+     * vertex inside an arc. Raw points are therefore lossy wherever arcs
+     * exist, so every reader of raw points (booleans, area, containment)
+     * comes through here. Each arc gets arcSegmentsFor() points tagged
+     * with its curveId for the reconstructor. A circleToPath ring
+     * (isFullCircle with its vertices) is already dense and comes back as
+     * a plain copy.
      */
-    // TODO(arc-encoding) - contour.arcSegments has two encodings: CHORD
-    // (endIndex === startIndex + 1, no points between) and SPAN (endIndex
-    // beyond that, intermediate points are tessellation the arc replaces).
-    // This function and both renderers accept either; parsers and the
-    // reconstructor emit only chord. Collapse to chord-only once
-    // obroundToPath and primitiveToPath's arc case stop emitting spans.
     contourArcsToPath(contour) {
       if (!contour.arcSegments || contour.arcSegments.length === 0) return contour;
-
+      if (contour.isFullCircle && contour.points.length > 2) return { ...contour, points: contour.points.slice(), arcSegments: [] };
       const arcMap = new Map();
       contour.arcSegments.forEach(arc => arcMap.set(arc.startIndex, arc));
-
       const newPoints = [];
       let i = 0;
       while (i < contour.points.length) {
         const arc = arcMap.get(i);
-        if (arc) {
-          // Push the arc start point
-          newPoints.push(contour.points[i]);
-
-          // Compute sweep from metadata
-          let sweep = arc.sweepAngle;
-          if (sweep === undefined) {
-            sweep = arc.endAngle - arc.startAngle;
-            if (arc.clockwise && sweep > 0) sweep -= 2 * Math.PI;
-            else if (!arc.clockwise && sweep < 0) sweep += 2 * Math.PI;
-          }
-
-          // Generate intermediate tessellation points
-          const segments = this.arcSegmentsFor(arc.radius, sweep);
-
-          for (let s = 1; s < segments; s++) {
-            const angle = arc.startAngle + sweep * (s / segments);
-            newPoints.push({
-              x: arc.center.x + arc.radius * Math.cos(angle),
-              y: arc.center.y + arc.radius * Math.sin(angle),
-              curveId: arc.curveId, // Propagate ID for Z-packing
-              segmentIndex: s, // Required for ArcReconstructor sorting
-              totalSegments: segments,
-              t: s / segments
-            });
-          }
-
-          i = arc.endIndex;
-          if (i === 0) break; // Wrapping arc - point[0] already in newPoints
-        } else {
-          newPoints.push(contour.points[i]);
+        newPoints.push(contour.points[i]);
+        if (!arc) {
           i++;
+          continue;
         }
+        const sweep = this.sweepOf(arc);
+        const segments = this.arcSegmentsFor(arc.radius, sweep);
+        for (let s = 1; s < segments; s++) {
+          const angle = arc.startAngle + sweep * (s / segments);
+          newPoints.push({
+            x: arc.center.x + arc.radius * Math.cos(angle),
+            y: arc.center.y + arc.radius * Math.sin(angle),
+            curveId: arc.curveId,
+            segmentIndex: s, // packed into the Clipper Z word with curveId
+            totalSegments: segments,
+            t: s / segments
+          });
+        }
+        // The arc that closes the ring (endIndex 0) ends the walk.
+        if (arc.endIndex <= i) break;
+        i = arc.endIndex;
       }
-
       return {
         points: newPoints,
         isHole: contour.isHole,
@@ -532,9 +444,7 @@
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      if (data) console.log(`[GeometryTessellation] ${message}`, data);
-      else console.log(`[GeometryTessellation] ${message}`);
+      DebugLog.log('GeometryTessellation', message, data);
     }
   };
 

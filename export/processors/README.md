@@ -13,6 +13,8 @@ A post-processor writes toolpath plans in one controller's dialect. Each is a **
 | `mach3` | Mach3 | `rs274` | `.tap` | experimental | M6, then M0 | table, none | a-word, wrapped-linear (A, B), G93 |
 | `linuxcnc` | LinuxCNC | `rs274` | `.ngc` | less-experimental | M6 | table, none | a-word, wrapped-linear (A, B), G93 |
 | `marlin` | Marlin | `rs274` | `.gcode` | experimental | no | none | wrapped-linear |
+| `g2core` | g2core | `g2core` | `.nc` | very experimental | - | - | - |
+| `tinyg` | TinyG | `g2core` | `.gcode` | very experimental | - | - | - |
 | `fanuc` | Fanuc | `fanuc` | `.nc` | radioactive | own sequence | table, table-implicit, none | a-word, wrapped-linear (A, B), G93 |
 | `winpcnc` | WinPC-NC | `winpcnc` | `.nc` | radioactive | own sequence | none | a-word, wrapped-linear (A, B) |
 | `roland` | Roland (RML) | `rml` | `.rml` | very-experimental | no | - | - |

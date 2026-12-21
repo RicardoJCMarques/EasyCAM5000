@@ -27,8 +27,7 @@
         const svgNode = doc.documentElement;
         if (svgNode.tagName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
           const detail = doc.querySelector('parsererror')?.textContent;
-          throw Object.assign(new Error(
-            detail || 'Invalid SVG file'), // REVIEW - this 'Invalid SVG file' fallback seems out of place? Should it be removed? parsererror should be filled?
+          throw Object.assign(new Error('[SVGParser] ' + detail),
             {i18n: detail ? { key: 'messages.parser.svg.invalidDetail', values: {detail}} : {key: 'messages.parser.svg.invalid'}}
           );
         }
@@ -419,6 +418,7 @@
           flash.position = { x: geom.x + geom.width / 2, y: geom.y + geom.height / 2 };
           flash.width = geom.width;
           flash.height = geom.height;
+          flash.rotation = geom.rotation;
           flash.parameters.push(geom.width, geom.height);
           break;
       }
@@ -615,20 +615,16 @@
         };
       }
 
-      if (geom.type === 'obround' && isAxisAligned) {
-        const p1 = TransformMath.applyToPoint(m, {x: geom.x, y: geom.y});
-        const p2 = TransformMath.applyToPoint(m, {x: geom.x + geom.width, y: geom.y + geom.height});
-        return {
-          type: 'obround',
-          x: Math.min(p1.x, p2.x),
-          y: Math.min(p1.y, p2.y),
-          width: Math.abs(p1.x - p2.x),
-          height: Math.abs(p1.y - p2.y)
-        };
+      if (geom.type === 'obround') {
+        // Rotation, uniform scale and mirroring keep a stadium; shear or
+        // uneven scale turns the caps into ellipses, so that is a path.
+        const o = GeometryPoints.transformObround({ position: { x: geom.x, y: geom.y }, width: geom.width, height: geom.height }, m);
+        if (o) return { type: 'obround', x: o.position.x, y: o.position.y, width: o.width, height: o.height, rotation: o.rotation };
+        return this.shapeToPath(geom, m);
       }
 
-      // Non-axis-aligned rectangle/obround - convert to path
-      if (geom.type === 'rectangle' || geom.type === 'obround') return this.shapeToPath(geom, m);
+      // Non-axis-aligned rectangle - convert to path
+      if (geom.type === 'rectangle') return this.shapeToPath(geom, m);
 
       if (geom.type === 'path') return this.transformPath(geom, m, isReflection);
 
@@ -792,11 +788,10 @@
     }
 
     /**
-     * Obround outline as path data, clockwise on screen like
-     * roundedRectToPath, so the end caps also get their direction and sweep
-     * from calculateArcParams.
+     * Obround outline as path data, clockwise on screen like roundedRectToPath,
+     * so end caps also get direction and sweep from calculateArcParams.
+     * Fallback only: similarity transforms keep analytic ObroundPrimitive via transformObround.
      */
-    // REVIEW - SVGs obrounds should remain as analytic obrounds so they can easily be scaled/offset and rotated? Curves also need to be registered? Store rotation as metadata? convert to path only for operation?
     buildObroundSegments(x, y, width, height, r) {
       const right = x + width;
       const bottom = y + height;

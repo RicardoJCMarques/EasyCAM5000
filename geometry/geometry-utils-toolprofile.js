@@ -5,13 +5,10 @@
  *              above the tip at radial distance d from the tool axis -
  *              plus the kernel radius (maximum radial reach) derived from
  *              it. The compensation identity everywhere downstream is:
- *
- *                  tipZ(p) = max over q, d(p,q) ≤ kernelRadius of
- *                            [ surface(q) - h(d(p,q)) ]
- *
+ *                tipZ(p) = max over q, d(p,q) ≤ kernelRadius of
+ *                          [ surface(q) - h(d(p,q)) ]
  *              Consumers: FieldCompensator (planar relief + cylindrical
  *              rotary dilation).
- *
  *              Pure math. No DOM, no CAMConfig dependency - loadable in a
  *              Web Worker via importScripts().
  * @author      Eltryus - Ricardo Marques
@@ -26,6 +23,61 @@
   'use strict';
   const ROOT = (typeof self !== 'undefined') ? self : window;
   const DEG = Math.PI / 180;
+    // A drill's point when the tool gives none, degrees included
+  const DRILL_POINT = 118;
+  // Every geometry field, in the order forms list them
+  const GEOMETRY = [
+    'diameter',
+    'cornerRadius',
+    'tipDiameter',
+    'angle',
+    'halfAngle',
+    'pointAngle',
+    'effectiveDiameter',
+    'cuttingLength',
+    'flutes',
+    'shankDiameter',
+    'totalLength',
+    'holderDiameter',
+    'holderStickout'
+  ];
+  // What every cutter may be measured by, beside its type's own fields
+  const COMMON = ['cuttingLength', 'flutes', 'shankDiameter', 'totalLength', 'holderDiameter', 'holderStickout'];
+  /**
+   * Each tool type, sizes in mm and angles in degrees; `diameter` is always the widest cutting
+   * diameter. tools.json _schema documents the same rules for library authors.
+   *  required, optional - its geometry fields
+   *  angle - the field its angle is in: a v-bit's included angle, a tapered ball's angle per
+   *   side, a drill's point; null where it has none
+   *  profile - the shape fromTool cuts it as ('cone' is a drill's point)
+   *  fieldShape - the tip shape it seeds a relief or rotary operation with, or null
+   *  tapered - narrower at the tip than its diameter
+   */
+  const TYPES = {
+    flat: { required: ['diameter'], optional: COMMON, angle: null, profile: 'flat', fieldShape: 'flat' },
+    ball: { required: ['diameter'], optional: COMMON, angle: null, profile: 'ball', fieldShape: 'ball' },
+    bull: { required: ['diameter', 'cornerRadius'], optional: COMMON, angle: null, profile: 'bull', fieldShape: 'bull' },
+    corn: { required: ['diameter'], optional: COMMON, angle: null, profile: 'flat', fieldShape: 'flat' },
+    drill: { required: ['diameter'], optional: ['pointAngle', ...COMMON], angle: 'pointAngle', profile: 'cone', fieldShape: null },
+    vbit: {
+      required: ['diameter', 'tipDiameter', 'angle'],
+      optional: ['effectiveDiameter', ...COMMON],
+      angle: 'angle',
+      profile: 'vbit',
+      fieldShape: null,
+      tapered: true
+    },
+    taperedBall: {
+      required: ['diameter', 'tipDiameter', 'halfAngle'],
+      optional: ['effectiveDiameter', ...COMMON],
+      angle: 'halfAngle',
+      profile: 'taperedBall',
+      fieldShape: null,
+      tapered: true
+    }
+  };
+  // Fields no type requires: any tool may carry them
+  const OPTIONAL = GEOMETRY.filter(field => !Object.values(TYPES).some(spec => spec.required.includes(field)));
 
   /**
    * Profile object contract (every make() variant returns this shape):
@@ -47,25 +99,102 @@
    *  describe()    {function} -  short debug string
    */
   const ToolProfile = {
+    TYPES,
+    GEOMETRY,
+
+    /**
+     * Why a tool's geometry is refused, as a message descriptor (tools.validation.*), or null
+     * when it is sound. Fields it does not name are kept and ignored.
+     * @param {string} type - one of TYPES
+     * @param {Object} geometry
+     * @returns {?{key: string, values?: Object}}
+     */
+    validateGeometry(type, geometry) {
+      const spec = TYPES[type];
+      const g = geometry;
+      const positive = v => typeof v === 'number' && v > 0;
+      if (!spec) return { key: 'unknownType', values: { type: String(type), types: { list: Object.keys(TYPES), type: 'unit' } } };
+      if (g === null || typeof g !== 'object') return { key: 'missingGeometry' };
+      for (const field of spec.required) {
+        if (!positive(g[field])) return { key: 'positive', values: { field: `geometry.${field}` } };
+      }
+      for (const field of OPTIONAL) {
+        if (g[field] != null && !positive(g[field])) return { key: 'positive', values: { field: `geometry.${field}` } };
+      }
+      if (type === 'bull' && g.cornerRadius > g.diameter / 2) return { key: 'cornerRadius' };
+      if (type === 'vbit' && g.angle >= 180) return { key: 'vbitAngle' };
+      if (type === 'taperedBall' && g.halfAngle >= 90) return { key: 'halfAngle' };
+      if (spec.tapered && g.tipDiameter > g.diameter) return { key: 'tipWider' };
+      if (g.effectiveDiameter > g.diameter) return { key: 'effectiveWider' };
+      if ((g.holderDiameter == null) !== (g.holderStickout == null)) return { key: 'holderPair' };
+      if (g.holderDiameter != null && !(g.shankDiameter > 0 && g.cuttingLength > 0)) return { key: 'holderNeeds' };
+      return null;
+    },
+
+    /**
+     * Three tool sizes, and every consumer names the one it means:
+     *  diameter - the widest the tool cuts, in every form. A V-carve's reach clamp reads it.
+     *  effective - the width a tapered bit cuts at engraving depth. DECLARED per tool, not
+     *   derived: it depends on how deep the operator runs and on how the bit was ground.
+     *   Operations with toolSizing 'effective' read it.
+     *  tipRadius - the flat or ball at the very tip. V-carve only.
+     * For a straight bit the first two are the same number. angle is the included angle (twice
+     * a tapered ball's halfAngle), cornerRadius a bull nose's, shape the relief/rotary tip shape.
+     * Each is null where the type has none.
+     * @param {{type: string, geometry: Object}} tool
+     * @returns {?Object} null for a type TYPES does not know
+     */
+    sizes(tool) {
+      const spec = TYPES[tool?.type];
+      if (!spec) return null;
+      const g = tool.geometry;
+      const tapered = spec.tapered === true;
+      let angle = null;
+      if (spec.angle === 'angle') angle = g.angle;
+      else if (spec.angle === 'halfAngle') angle = 2 * g.halfAngle;
+      return {
+        tapered,
+        diameter: g.diameter,
+        effective: tapered ? (g.effectiveDiameter ?? g.tipDiameter) : g.diameter,
+        tipRadius: (g.tipDiameter ?? 0) / 2,
+        angle,
+        cornerRadius: spec.required.includes('cornerRadius') ? g.cornerRadius : null,
+        shape: spec.fieldShape
+      };
+    },
+
+    /**
+     * How far a tool's point reaches below where it cuts its full diameter: a
+     * drill's cone, from its point angle (118° when it has none); 0 for a tool
+     * that cuts its full width at the tip. A pointed tool goes this much deeper
+     * through the stock for the hole to leave its far face full size.
+     * @param {{type: string, geometry: Object}} tool
+     * @returns {number} mm
+     */
+    pointLength(tool) {
+      if (TYPES[tool?.type]?.profile !== 'cone') return 0;
+      const g = tool.geometry;
+      const angle = g.pointAngle > 0 && g.pointAngle < 180 ? g.pointAngle : DRILL_POINT;
+      return g.diameter / 2 / Math.tan((angle / 2) * DEG);
+    },
+
     /**
      * @param {string} shape - 'flat' | 'ball' | 'bull' | 'vbit' | 'taperedBall'
      * @param {Object} o
-     * @param {number} [o.toolDiameter]  - mm (flat, ball, bull)
-     * @param {number} [o.cornerRadius]  - mm (bull; 0 → flat, D/2 → ball)
-     * @param {number} [o.tipDiameter]   - mm (vbit flat tip / taperedBall tip ball)
-     * @param {number} [o.angleDeg]      - vbit: INCLUDED angle;
-     *                                     taperedBall: per-side taper angle
+     * @param {number} [o.toolDiameter] - mm (flat, ball, bull)
+     * @param {number} [o.cornerRadius] - mm (bull; 0 → flat, D/2 → ball)
+     * @param {number} [o.tipDiameter] - mm (vbit flat tip / taperedBall tip ball)
+     * @param {number} [o.angleDeg] - vbit: INCLUDED angle; taperedBall: per-side taper angle
      * @param {number} [o.maxEngagement] - mm, required for vbit/taperedBall
      */
     make(shape, o = {}) {
       switch (shape) {
-        case 'flat':        return this._flat(o);
-        case 'ball':        return this._ball(o);
-        case 'bull':        return this._bull(o);
-        case 'vbit':        return this._vbit(o);
+        case 'flat': return this._flat(o);
+        case 'ball': return this._ball(o);
+        case 'bull': return this._bull(o);
+        case 'vbit': return this._vbit(o);
         case 'taperedBall': return this._taperedBall(o);
-        default:
-          throw new Error(`ToolProfile: unknown shape '${shape}'`);
+        default: throw new Error(`ToolProfile: unknown shape '${shape}'`);
       }
     },
 
@@ -107,7 +236,6 @@
       // Degenerate ends collapse to the exact profiles (cheaper h()).
       if (rc <= 1e-9) return this._flat(o);
       if (rc >= rt - 1e-9) return this._ball(o);
-
       const flatSpan = rt - rc;
       const rc2 = rc * rc;
       return {
@@ -140,7 +268,6 @@
       const tipR = Math.max(0, (o.tipDiameter ?? 0) / 2);
       const halfTan = Math.tan((angle / 2) * DEG);
       const kernelRadius = tipR + maxE * halfTan;
-
       return {
         shape: 'vbit',
         kernelRadius,
@@ -160,20 +287,16 @@
       const alphaDeg = this._requirePositive(o.angleDeg, 'angleDeg'); // per-side
       if (alphaDeg >= 90) throw new Error('ToolProfile: taperedBall angleDeg must be < 90');
       const maxE = this._requirePositive(o.maxEngagement, 'maxEngagement');
-
       const alpha = alphaDeg * DEG;
       const tanA = Math.tan(alpha);
       const tipR2 = tipR * tipR;
-
       // Tangency between the tip ball (center at height tipR) and the
       // conical flank of per-side angle α from the tool axis:
       //   dT = tipR·cosα,  hT = tipR·(1 - sinα)
       // Ball curve for d ≤ dT, flank line h = hT + (d - dT)/tanα beyond.
       const dT = tipR * Math.cos(alpha);
       const hT = tipR * (1 - Math.sin(alpha));
-
       const kernelRadius = (maxE <= hT) ? Math.sqrt(Math.max(0, maxE * (2 * tipR - maxE))) : dT + (maxE - hT) * tanA;
-
       return {
         shape: 'taperedBall',
         kernelRadius,
@@ -197,7 +320,6 @@
 
     // ────────────────────────────────────────────────────────────────────
     // Holder envelope - collision guard v1
-    //
     // Gouge protection IS the compensation identity with a taller,
     // wider tool: wrap any base profile in the shank+holder envelope
     // and FieldCompensator (planar AND cylindrical - it only reads
@@ -206,7 +328,6 @@
     // toolpath post-check; applies identically to relief, rotary and
     // indexed via genOptions.holder (plain data - the generators call
     // this themselves because closures can't cross postMessage).
-    //
     // Envelope h(d), height above tip at radial distance d:
     //  d ≤ base.kernelRadius → min(base.h(d), fluteLength)
     //  d ≤ shankDiameter/2 + margin → fluteLength
@@ -214,7 +335,6 @@
     // The middle zone self-eliminates when the shank hides behind a
     // fatter cutter (rShank < rBase) - common with 6-10mm ball noses
     // on 3.175mm shanks - keeping h monotone without special-casing.
-    //
     // COST: kernel taps scale with (kernelRadius/cellSize)²; a 16mm
     // holder against a 0.1mm grid is ~2 orders of magnitude more taps
     // than the bare cutter. suggestLattice() coarsens automatically -
@@ -239,7 +359,6 @@
       const stickout = Math.max(this._requirePositive(o.holderStickout, 'holderStickout'), flute);
       const rHolderEff = Math.max(rHolder, rShank);
       const rBase = base.kernelRadius;
-
       return {
         shape: `${base.shape}+holder`,
         kernelRadius: rHolderEff,
@@ -269,6 +388,49 @@
     },
 
     // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * The profile a tool-library tool cuts with, from its type's profile
+     * (TYPES) and its geometry under the library's field names. A drill
+     * and a v-bit are cones up to their full diameter, a corn cutter cuts
+     * as a flat end mill, and out-of-range values are held to what the
+     * shape allows; a type whose geometry is missing falls back to a flat
+     * end mill.
+     * @param {{type: string, geometry: Object}} tool - geometry.diameter > 0
+     * @returns {Object} a make() result
+     */
+    fromTool(tool) {
+      const g = tool.geometry ?? {};
+      const diameter = g.diameter;
+      const radius = diameter / 2;
+      const cone = (angle, tip) => {
+        const half = Math.tan(angle / 2 * DEG);
+        const tipDiameter = Math.min(Math.max(tip, 0), diameter);
+        return this._vbit({ angleDeg: angle, tipDiameter, maxEngagement: Math.max((radius - tipDiameter / 2) / half, 1e-6) });
+      };
+      switch (TYPES[tool.type]?.profile) {
+        case 'ball':
+          return this._ball({ toolDiameter: diameter });
+        case 'bull':
+          return this._bull({ toolDiameter: diameter, cornerRadius: Math.min(Math.max(g.cornerRadius ?? 0, 0), radius) });
+        case 'vbit':
+          if (g.angle > 0 && g.angle < 180) return cone(g.angle, g.tipDiameter ?? 0);
+          break;
+        case 'cone':
+          return cone(g.pointAngle > 0 && g.pointAngle < 180 ? g.pointAngle : DRILL_POINT, 0);
+        case 'taperedBall': {
+          const tipR = Math.min(g.tipDiameter ?? 0, diameter) / 2;
+          if (!(tipR > 0 && g.halfAngle > 0 && g.halfAngle < 90)) break;
+          // The depth where the flank reaches the full diameter
+          const alpha = g.halfAngle * DEG;
+          const dT = tipR * Math.cos(alpha);
+          const hT = tipR * (1 - Math.sin(alpha));
+          const depth = radius <= dT ? tipR - Math.sqrt(Math.max(0, tipR * tipR - radius * radius)) : hT + (radius - dT) / Math.tan(alpha);
+          return this._taperedBall({ tipDiameter: tipR * 2, angleDeg: g.halfAngle, maxEngagement: Math.max(depth, 1e-6) });
+        }
+      }
+      return this._flat({ toolDiameter: diameter });
+    },
 
     _requirePositive(v, name) {
       if (!(v > 0)) throw new Error(`ToolProfile: ${name} must be > 0 (got ${v})`);

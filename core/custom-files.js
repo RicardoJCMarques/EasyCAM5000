@@ -15,7 +15,6 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const debugState = ROOT.CAMConfig.defaults.debug;
   const { read, shown, join, typeMatches } = ROOT.FileRules;
 
   // Held in a constant, not written into fetch(): build.js embeds the rules
@@ -85,9 +84,10 @@
     /**
      * @param {CamCore} core - with its post-processors, laser profiles and tool library in
      *  place: the ids they hold now are the built-ins.
-     * @param {{onToolLibraryChange?: (previous: Map<string, Object>) => number}} [hooks] -
-     *  called after the tool library is swapped, with the replaced library's tools by id;
-     *  returns how many operations it marked for regeneration
+     * @param {{onToolLibraryChange?: (previous: Map<string, Object>) => number, kinds?: ?string[]}} [hooks] -
+     *  onToolLibraryChange is called after the tool library is swapped, with the replaced library's
+     *  tools by id, and returns how many operations it marked for regeneration; kinds are the kinds of
+     *  file the page takes, every kind when null
      */
     constructor(core, hooks = {}) {
       this.core = core;
@@ -97,11 +97,18 @@
       // The file each entry register() put in place came from, by `kind:id`.
       this.registered = new Map();
       this.onToolLibraryChange = hooks.onToolLibraryChange ?? null;
+      // The kinds the page takes (its profile's intake.customFiles); null takes every kind
+      this.kinds = hooks.kinds ?? null;
     }
 
     /** Custom files travel as .json; geometry files never do. */
     static accepts(file) {
       return /\.json$/i.test(file.name);
+    }
+
+    /** Whether the page takes custom files of a kind. */
+    uses(kind) {
+      return this.kinds === null || this.kinds.includes(kind);
     }
 
     /**
@@ -230,7 +237,7 @@
         ...C.laserProfiles.map(id => ['laserProfile', id, () => this.core.graphicsExporter.getProfileInfo(id)]),
         ...Object.keys(C.languages).filter(locale => locale !== 'en').map(locale => ['language', locale, () => ROOT.i18n.loadPack(locale)])
       ];
-      for (const [kind, id, get] of shipped) {
+      for (const [kind, id, get] of shipped.filter(([kind]) => this.uses(kind))) {
         try {
           const { problems, notes } = await this.check(kind, await get());
           for (const problem of problems) {
@@ -261,7 +268,7 @@
         console.error(error);
         return [{ key: 'customFiles.restore.noRules' }];
       }
-      for (const kind of RESTORED) {
+      for (const kind of RESTORED.filter(kind => this.uses(kind))) {
         const record = CustomFiles.slot(kind);
         if (!record) continue;
         const named = { kind: { key: `customFiles.kinds.${kind}` }, id: record.id };
@@ -310,8 +317,8 @@
           values: { kind: { key: `customFiles.kinds.${kind}` }, id: String(id), fallback: read(this.core.settings, path) }
         });
       };
-      check(CHOICE.setup, 'setup');
-      check(CHOICE.laserProfile, 'laserProfile');
+      if (this.uses('setup')) check(CHOICE.setup, 'setup');
+      if (this.uses('laserProfile')) check(CHOICE.laserProfile, 'laserProfile');
       return notes;
     }
 
@@ -379,6 +386,7 @@
         return kind === undefined ? refuse('kindMissing', { kinds }) : refuse('kind', { kind: shown(kind), kinds });
       }
       result.kind = kind;
+      if (!this.uses(kind)) return refuse('notInApp', { kind: { key: `customFiles.kinds.${kind}` } });
       const { entry, problems, notes } = await this.check(kind, data);
       result.notes.push(...notes);
       if (this.isBuiltIn(kind, entry.id)) {
@@ -725,7 +733,7 @@
           // A new copy of the setup in use, or of the one the operator
           // chose before it was available, changes the program at once.
           if (this.chosen(CHOICE.setup, id)) {
-            core.store.invalidateIndexedOperations(post.descriptor.label);
+            core.store.invalidateForPost(post.descriptor.label);
             core.commitSettings(CHOICE.setup);
           }
           return 0;
@@ -779,8 +787,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data !== null ? console.log(`[CustomFiles] ${message}`, data) : console.log(`[CustomFiles] ${message}`);
+      DebugLog.log('CustomFiles', message, data);
     }
   }
 

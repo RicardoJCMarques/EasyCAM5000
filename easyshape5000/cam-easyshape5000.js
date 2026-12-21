@@ -56,14 +56,6 @@
       return new EasyShapeUI(this);
     }
 
-    registerHandlers() {
-      super.registerHandlers();
-      // Spin the field worker pool up once the page has settled, so the first
-      // relief/rotary/vcarve generation doesn't pay importScripts cold-start.
-      // Safe if the pool fails - sync paths take over.
-      this.whenSettled(() => window.FieldWorkerClient.warmUp());
-    }
-
     registerAppShortcuts() {
       const deleteSelection = () => {
         if (this.selection.size() > 0) this.deleteShapes(Array.from(this.selection.toSet()));
@@ -79,9 +71,11 @@
           if (ids.length > 0) this.selection.replace(ids);
         },
         deleteSelection,
-        addFiles: () => this.modalManager.showModal('quickstart'),
+        addFiles: () => this.openFilePicker(),
         bottomLeftOrigin: () => this.placeOrigin('bottom-left'),
+        offsetOrigin: () => this.ui.commitOrigin(),
         centerOrigin: () => this.placeOrigin('center'),
+        activateOpType: (e, type) => this.ui.activateOpType(type),
         pan: (e, mx, my) => {
           if (this.renderMode === '3d') return; // Pan does nothing in 3D
           if (document.activeElement?.closest('#sidebar-left, #sidebar-right')) return;
@@ -92,18 +86,15 @@
       });
     }
 
-    onBindEvents() {
-      this.selection.addChangeListener(() => this.ui.onSelectionChanged());
-      document.getElementById('toolbar-import-svg')?.addEventListener('click', () => {
-        this.openFilePicker();
-        this.closeDropdown();
-      });
+    bindAppEvents() {
       document.getElementById('btn-undo')?.addEventListener('click', () => {
         const lbl = this.history.getTopUndoLabel();
         if (this.history.undo()) this.ui.setStatus(i18n.t('messages.history.undone', { action: lbl }));
       });
       document.getElementById('btn-redo')?.addEventListener('click', () => {
-        if (this.history.redo()) this.ui.setStatus(i18n.t('messages.history.redone', { action: this.history.getTopUndoLabel() || '' }));
+        if (this.history.redo()) {
+          this.ui.setStatus(i18n.t('messages.history.redone', { action: this.history.getTopUndoLabel() || '' }));
+        }
       });
       // The radial scene draws its workholding from the focused parameters
       // (holding mode, both ends, tool diameter), so any edit to them redraws it.
@@ -112,16 +103,15 @@
         const focus = this.get3DFocus();
         if (focus.axis !== null && operationId === focus.paramsId) this.refresh3D();
       });
-      // The 3D workspace card opens the 3D view: pointing at it starts the module.
-      const card3D = document.getElementById('pipeline-3d');
-      card3D.addEventListener('pointerenter', () => this.load3D(), { once: true });
-      card3D.addEventListener('focus', () => this.load3D(), { once: true });
-      this.setupStockAndMachine();
     }
 
     onFinalize() {
       this.ui.renderAll();
       this.modalManager.showStartupModal();
+      // The field worker pool spins up once the page has settled, so the first relief, rotary or
+      // V-carve generation does not pay importScripts' cold start. If the pool fails, the sync
+      // paths take over.
+      this.whenSettled(() => window.FieldWorkerClient.warmUp());
     }
 
     /**
@@ -159,12 +149,8 @@
       return !any; // empty scene: leave the toggle free
     }
 
-    getQuickstartOpTypes() {
-      return ['unassigned'];
-    }
-
-    getTreeFocusSelector() {
-      return '#scene-tree-list [tabindex="0"]';
+    focusFallback() {
+      return document.querySelector('#scene-tree-list [tabindex="0"]');
     }
 
     handleEscapeKey(e) {
@@ -795,9 +781,13 @@
           }
         }
       }
+      this.scene.recomputeBoardBoundsFromShapes();
       this.ui.renderAll();
       this.sync3DToggleAvailability();
       this.ui.syncTransformFromSelection();
+      if (staled && this.ui.panelState === 'bucket-stage' && this.ui.shapeOperationPanel?.currentBucket) {
+        this.ui.shapeOperationPanel.refresh();
+      }
       // The 3D view would keep drawing the stale results
       if (staled) this.refresh3D();
     }
@@ -861,84 +851,88 @@
     }
 
     // ────────────────────────────────────────────────────────────────────
-    // Modals
+    // Stock
     // ────────────────────────────────────────────────────────────────────
 
-    setupStockAndMachine() {
-      this.ui.bindOriginFields('stock-x-offset', 'stock-y-offset');
-      const onClick = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
-      onClick('apply-stock', () => this.ui.commitOrigin());
-      onClick('reset-stock', () => this.ui.revertOrigin());
-      onClick('stock-center-btn', () => this.placeOrigin('center'));
-      onClick('stock-bottom-left-btn', () => this.placeOrigin('bottom-left'));
-      document.getElementById('fit-stock-btn')?.addEventListener('click', () => {
-        // Selected nodes first (groups expand to shapes); all content otherwise
-        const sel = this.scene.selection;
-        let ids = [];
-        if (sel && sel.size() > 0) {
-          for (const id of sel.toSet()) {
-            const node = this.scene.findNode(id);
-            if (node) ids.push(...this.scene.collectShapeIds(node));
-          }
-        } else {
-          ids = this.scene.collectShapeIds(this.scene.root);
+    /**
+     * Fits the stock round the selected shapes (a group stands for its shapes), or round every
+     * shape with nothing selected, and puts the origin on it.
+     */
+    fitStock() {
+      const sel = this.scene.selection;
+      let ids = [];
+      if (sel && sel.size() > 0) {
+        for (const id of sel.toSet()) {
+          const node = this.scene.findNode(id);
+          if (node) ids.push(...this.scene.collectShapeIds(node));
         }
-        if (ids.length === 0) { this.ui.setStatus(i18n.t('messages.stock.nothingToFit'), 'warning'); return; }
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        let meshSpanZ = 0;
-        for (const id of ids) {
-          const s = this.scene.findShape(id);
-          if (!s) continue;
-          const b = this.scene.getShapeWorldBounds(s);
-          if (b) {
-            if (b.minX < minX) minX = b.minX;
-            if (b.minY < minY) minY = b.minY;
-            if (b.maxX > maxX) maxX = b.maxX;
-            if (b.maxY > maxY) maxY = b.maxY;
-          }
-          // The mesh is the raw import: its Z span follows the tilt and the
-          // shape's scale - the placement syncPrimitives bakes into the operation.
-          if (s.mesh?.bounds3D) {
-            const b3 = Transform3D.placeMesh(s.mesh, s.transform, s.getWorldMatrix()).bounds3D ?? s.mesh.bounds3D;
-            // A sunk mesh (negative Z) needs that much more stock under its seat.
-            meshSpanZ = Math.max(meshSpanZ, b3.maxZ - b3.minZ - s.transform.z);
-          }
+      } else {
+        ids = this.scene.collectShapeIds(this.scene.root);
+      }
+      if (ids.length === 0) {
+        this.ui.setStatus(i18n.t('messages.stock.nothingToFit'), 'warning');
+        return;
+      }
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      let meshSpanZ = 0;
+      for (const id of ids) {
+        const s = this.scene.findShape(id);
+        if (!s) continue;
+        const b = this.scene.getShapeWorldBounds(s);
+        if (b) {
+          if (b.minX < minX) minX = b.minX;
+          if (b.minY < minY) minY = b.minY;
+          if (b.maxX > maxX) maxX = b.maxX;
+          if (b.maxY > maxY) maxY = b.maxY;
         }
-        if (!isFinite(minX)) { this.ui.setStatus(i18n.t('messages.stock.nothingToFit'), 'warning'); return; }
-        const margin = Math.max(0, this.core.stock.margin);
-        // Exact sizes on the coordinate grid keep the geometry margin-centred.
-        const round = v => +v.toFixed(decimals);
-        const height = round(meshSpanZ);
-        // The geometry never moves: the stock is placed around it, so the
-        // origin keeps its meaning and the G-code its coordinates.
-        this.stockPlacement = {
-          minX: round(minX - margin),
-          minY: round(minY - margin),
-          marginZ: height > 0 ? margin : 0
-        };
-        // Settings, not the inputs: renderMachineSettings() redraws those.
-        this.core.setSetting('machine.stock.width', Math.max(1, round(maxX - minX + 2 * margin)));
-        this.core.setSetting('machine.stock.length', Math.max(1, round(maxY - minY + 2 * margin)));
-        // Thickness becomes the model height. The pipeline hangs the model
-        // from the slab's top, so its top sits on Z0 with Material Surface
-        // and its bottom with Machine Bed.
-        if (height > 0) this.core.setSetting('machine.stock.thickness', height);
-        // The origin follows the fit onto the same box, at the anchor last
-        // chosen with Center / Bottom-Left, and is committed like Apply.
-        if (this.originAnchor === 'bottom-left') {
-          this.scene.setOrigin(this.stockPlacement.minX, this.stockPlacement.minY);
-        } else {
-          this.scene.setOrigin(this.stockPlacement.minX + (maxX - minX + 2 * margin) / 2, this.stockPlacement.minY + (maxY - minY + 2 * margin) / 2);
+        // The mesh is the raw import: its Z span follows the tilt and the
+        // shape's scale - the placement syncPrimitives bakes into the operation.
+        if (s.mesh?.bounds3D) {
+          const b3 = Transform3D.placeMesh(s.mesh, s.transform, s.getWorldMatrix()).bounds3D ?? s.mesh.bounds3D;
+          // A sunk mesh (negative Z) needs that much more stock under its seat.
+          meshSpanZ = Math.max(meshSpanZ, b3.maxZ - b3.minZ - s.transform.z);
         }
-        this.ui.commitOrigin(null);
-        this.ui.renderMachineSettings();
-        this.ui.rebuildLayers();
-        // Only the first fit frames the view; later fits keep the user's.
-        if (!this._hasFitStockOnce) {
-          this._hasFitStockOnce = true;
-          requestAnimationFrame(() => this.ui.zoomFit());
-        }
-      });
+      }
+      if (!isFinite(minX)) {
+        this.ui.setStatus(i18n.t('messages.stock.nothingToFit'), 'warning');
+        return;
+      }
+      const margin = Math.max(0, this.core.stock.margin);
+      // Exact sizes on the coordinate grid keep the geometry margin-centred.
+      const round = v => +v.toFixed(decimals);
+      const height = round(meshSpanZ);
+      // The geometry never moves: the stock is placed around it, so the
+      // origin keeps its meaning and the G-code its coordinates.
+      this.stockPlacement = {
+        minX: round(minX - margin),
+        minY: round(minY - margin),
+        marginZ: height > 0 ? margin : 0
+      };
+      // Settings, not the inputs: renderMachineSettings() redraws those.
+      this.core.setSetting('machine.stock.width', Math.max(1, round(maxX - minX + 2 * margin)));
+      this.core.setSetting('machine.stock.length', Math.max(1, round(maxY - minY + 2 * margin)));
+      // Thickness becomes the model height. The pipeline hangs the model
+      // from the slab's top, so its top sits on Z0 with Material Surface
+      // and its bottom with Machine Bed.
+      if (height > 0) this.core.setSetting('machine.stock.thickness', height);
+      // The origin follows the fit onto the same box, at the anchor last
+      // chosen with Center / Bottom-Left, and is committed like Apply.
+      if (this.originAnchor === 'bottom-left') {
+        this.scene.setOrigin(this.stockPlacement.minX, this.stockPlacement.minY);
+      } else {
+        this.scene.setOrigin(
+          this.stockPlacement.minX + (maxX - minX + 2 * margin) / 2,
+          this.stockPlacement.minY + (maxY - minY + 2 * margin) / 2
+        );
+      }
+      this.ui.commitOrigin(null);
+      this.ui.renderMachineSettings();
+      this.ui.rebuildLayers();
+      // Only the first fit frames the view; later fits keep the user's.
+      if (!this._hasFitStockOnce) {
+        this._hasFitStockOnce = true;
+        requestAnimationFrame(() => this.ui.zoomFit());
+      }
     }
   }
 

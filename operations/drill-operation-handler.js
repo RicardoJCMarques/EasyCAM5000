@@ -158,7 +158,7 @@
      * then every row cuts on the operation's own number.
      */
     buildDrillTable(operation, preset = 'flatten') {
-      const table = { preset, rows: {}, generatedAt: Date.now() };
+      const table = { preset, rows: {} };
       const sizes = operation.drillSummary?.sizes;
       if (!sizes?.length) return table;
       const library = this.core?.toolLibrary || null;
@@ -458,16 +458,7 @@
       // Pass 1 is the outermost ring; the passes inside it cut nothing more.
       if ('drill_milling_path' !== props.role || props.pass > 1 || !(r > 0)) return [];
       if ('circle' === prim.type) return [new CirclePrimitive(prim.center, prim.radius + r, { polarity: 'dark' })];
-      if ('obround' === prim.type) {
-        return [
-          new ObroundPrimitive(
-            { x: prim.position.x - r, y: prim.position.y - r },
-            prim.width + 2 * r,
-            prim.height + 2 * r,
-            { polarity: 'dark' },
-          ),
-        ];
-      }
+      if ('obround' === prim.type) return [new ObroundPrimitive({ x: prim.position.x - r, y: prim.position.y - r }, prim.width + 2 * r, prim.height + 2 * r, { polarity: 'dark' }, prim.rotation)];
       // Centreline slot: the tool swept along the slot's axis.
       return props.isCenterlinePath ? GeometryUtils.traceToPolygon(prim.contours[0], 2 * r, { polarity: 'dark' }) : [];
     }
@@ -497,22 +488,10 @@
             prim.radius = diameter / 2;
             accepted.push(prim);
           } else {
-            const isHorizontal = w > h;
-            const r = Math.min(w, h) / 2;
-            const diameter = Math.min(w, h);
-            let start, end;
-            if (isHorizontal) {
-              const cy = prim.position.y + h / 2;
-              start = { x: prim.position.x + r, y: cy };
-              end = { x: prim.position.x + w - r, y: cy };
-            } else {
-              const cx = prim.position.x + w / 2;
-              start = { x: cx, y: prim.position.y + r };
-              end = { x: cx, y: prim.position.y + h - r };
-            }
+            const f = GeometryPoints.obroundFrame(prim);
             prim.properties.role = 'drill_slot';
-            prim.properties.diameter = diameter;
-            prim.properties.originalSlot = { start, end };
+            prim.properties.diameter = 2 * f.radius;
+            prim.properties.originalSlot = { start: f.start, end: f.end };
             accepted.push(prim);
           }
         } else if (prim.type === 'rectangle') {
@@ -619,8 +598,8 @@
       const dy = arc1.center.y - arc2.center.y;
       if ((dx * dx + dy * dy) > PRECISION * PRECISION) return null;
       if (Math.abs(arc1.radius - arc2.radius) > PRECISION) return null;
-      const sweep1 = arc1.sweepAngle !== undefined ? Math.abs(arc1.sweepAngle) : Math.abs(arc1.endAngle - arc1.startAngle);
-      const sweep2 = arc2.sweepAngle !== undefined ? Math.abs(arc2.sweepAngle) : Math.abs(arc2.endAngle - arc2.startAngle);
+      const sweep1 = Math.abs(GeometryTessellation.sweepOf(arc1));
+      const sweep2 = Math.abs(GeometryTessellation.sweepOf(arc2));
       const totalSweep = sweep1 + sweep2;
       if (Math.abs(totalSweep - 2 * Math.PI) > 0.1) return null;
       const radius = (arc1.radius + arc2.radius) / 2;
@@ -644,8 +623,8 @@
       if (!arc1.center || !arc2.center || !arc1.radius || !arc2.radius) return null;
       if (Math.abs(arc1.radius - arc2.radius) > PRECISION) return null;
 
-      const sweep1 = arc1.sweepAngle !== undefined ? Math.abs(arc1.sweepAngle) : Math.abs(arc1.endAngle - arc1.startAngle);
-      const sweep2 = arc2.sweepAngle !== undefined ? Math.abs(arc2.sweepAngle) : Math.abs(arc2.endAngle - arc2.startAngle);
+      const sweep1 = Math.abs(GeometryTessellation.sweepOf(arc1));
+      const sweep2 = Math.abs(GeometryTessellation.sweepOf(arc2));
 
       if (Math.abs(sweep1 - Math.PI) > 0.15 || Math.abs(sweep2 - Math.PI) > 0.15) return null;
 
@@ -654,20 +633,9 @@
       if ((dx * dx + dy * dy) < PRECISION * PRECISION) return null;
 
       const r = (arc1.radius + arc2.radius) / 2;
-      const start = arc1.center;
-      const end = arc2.center;
-
-      const minX = Math.min(start.x, end.x) - r;
-      const minY = Math.min(start.y, end.y) - r;
-      const maxX = Math.max(start.x, end.x) + r;
-      const maxY = Math.max(start.y, end.y) + r;
-
       return {
-        position: { x: minX, y: minY },
-        width: maxX - minX,
-        height: maxY - minY,
         diameter: r * 2,
-        originalSlot: { start: { ...start }, end: { ...end } }
+        originalSlot: {start: {...arc1.center},end: {...arc2.center }}
       };
     }
 
@@ -686,8 +654,7 @@
             diameter: diameter,
             polarity: 'dark',
             operationType: operation.type,
-            operationId: operation.id,
-            recoveredFromPath: true
+            operationId: operation.id
           });
           operation.primitives.push(prim);
           promoted++;
@@ -696,14 +663,13 @@
       if (acceptObrounds && operation.drillRecoverable.obrounds) {
         for (const candidate of operation.drillRecoverable.obrounds) {
           const det = candidate.detected;
-          const prim = new ObroundPrimitive(det.position, det.width, det.height, {
+          const prim = ObroundPrimitive.fromSlot(det.originalSlot.start, det.originalSlot.end, det.diameter, {
             role: 'drill_slot',
             diameter: det.diameter,
             originalSlot: det.originalSlot,
             polarity: 'dark',
             operationType: operation.type,
-            operationId: operation.id,
-            recoveredFromPath: true
+            operationId: operation.id
           });
           operation.primitives.push(prim);
           promoted++;
@@ -746,7 +712,7 @@
         else processedGeometry.push(result);
       }
       for (const p of processedGeometry) {
-        p.properties = { ...p.properties, isOffset: true, offsetType, offsetDistance: offsetDist };
+        p.properties = { ...p.properties, offsetDistance: offsetDist };
       }
       operation.offsets = [{
         id: this.offsetRecordId(operation.id, 0),
@@ -757,8 +723,7 @@
         primitives: processedGeometry,
         metadata: {
           strategy: 'offset',
-          toolDiameter: settings.toolDiameter,
-          generatedAt: Date.now()
+          toolDiameter: settings.toolDiameter
         }
       }];
       return operation.offsets;
@@ -888,8 +853,6 @@
         primitives: strategyGeometry,
         type: 'drill',
         metadata: {
-          sourceCount: operation.primitives.length,
-          generatedAt: Date.now(),
           toolDiameter: recordDiameter,
           drill: {
             preset: table.preset,
@@ -1052,8 +1015,6 @@
                   operationId: operation.id,
                   originalDiameter: 2 * holeRadius,
                   toolRelation: action.toolRelation || 'undersized',
-                  isOffset: true,
-                  offsetType: 'internal',
                   pass: p++
                 })));
                 if (currentRadius <= toolRadius) break;
@@ -1085,36 +1046,28 @@
               const pathLength = slotLength + pathThickness;
               const centerX = (originalSlot.start.x + originalSlot.end.x) / 2;
               const centerY = (originalSlot.start.y + originalSlot.end.y) / 2;
-              const isHorizontal = Math.abs(dx) > Math.abs(dy);
+              const angle = Math.atan2(dy, dx);
               const concentricPasses = [];
               let currentShort = pathThickness;
               let currentLong = pathLength;
               let p = 1;
-
               while (currentShort >= minFeatureSize && currentLong >= currentShort) {
-                let obroundWidth, obroundHeight, cornerX, cornerY;
-                if (isHorizontal) {
-                  obroundWidth = currentLong;
-                  obroundHeight = currentShort;
-                  cornerX = centerX - currentLong / 2;
-                  cornerY = centerY - currentShort / 2;
-                } else {
-                  obroundWidth = currentShort;
-                  obroundHeight = currentLong;
-                  cornerX = centerX - currentShort / 2;
-                  cornerY = centerY - currentLong / 2;
-                }
-                concentricPasses.push(new ObroundPrimitive({ x: cornerX, y: cornerY }, obroundWidth, obroundHeight, this.stampDrillProps(action, {
-                  role: 'drill_milling_path',
-                  holeIndex: actionIdx,
-                  originalDiameter: slotWidth,
-                  originalSlot,
-                  toolRelation: 'undersized',
-                  operationId: operation.id,
-                  isOffset: true,
-                  offsetType: 'internal',
-                  pass: p++
-                })));
+                // Long side along the slot axis; axis-aligned slots come back unrotated.
+                concentricPasses.push(new ObroundPrimitive(
+                  { x: centerX - currentLong / 2, y: centerY - currentShort / 2 },
+                  currentLong,
+                  currentShort,
+                  this.stampDrillProps(action, {
+                    role: 'drill_milling_path',
+                    holeIndex: actionIdx,
+                    originalDiameter: slotWidth,
+                    originalSlot,
+                    toolRelation: 'undersized',
+                    operationId: operation.id,
+                    pass: p++
+                  }),
+                  angle
+                ));
                 if (currentShort <= toolDiameter) break;
                 currentShort -= 2 * stepDist;
                 currentLong -= 2 * stepDist;

@@ -15,77 +15,49 @@
 
   const D = ROOT.CAMConfig.defaults;
   const MP = ROOT.CAMConfig.machineParameters;
-  const debugState = D.debug;
+  const { mergeDeep, readPath, writePath } = ROOT.SettingsStore;
 
-  class CamCore {
+  class CamCore extends SettingsStore {
     constructor(options = {}) {
-      this._emit = options.emit || null;
-      // Settings persistence. Injected for the same reason the emitter is:
-      // localStorage is the last browser global in this file, and a
-      // headless caller supplies its own store or none at all.
-      this._storage = options.storage || { getItem: () => null, setItem: () => {} };
-      // Set by the first save that fails, so its warning shows once.
-      this._settingsUnsaved = false;
-      // Operation lifetime and artifact state.
-      // Hooks, not a back-reference: the store must not be able to reach
-      // parsers, geometry, tools or export through this object.
+      super(options);
       this.store = new OperationStore({
         settingsRevision: () => this.settingsRevision,
         machineClassOf: operation => this.machineClassOf(operation),
         machineClassForType: type => this.machineClassForType(type),
       });
-
       // Operation + parameterStore values -> frozen pipeline context.
       // Pipeline stage, so it takes core - same shape as
       // new GeometryTranslator(this) / new MachineProcessor(this).
       this.pipelineContext = new PipelineContextBuilder(this);
-
       // Tool library reference
       this.toolLibrary = null;
-
       // Initialization control
       this.isInitializing = false;
       this.isInitialized = false;
-
       // Operation handler registry
       this.handlers = new Map();
-
       // Pipeline components (engine-owned)
       this.geometryTranslator = new GeometryTranslator(this);
       this.toolpathOptimizer = new ToolpathOptimizer();
       this.machineProcessor = new MachineProcessor(this);
       this.gcodeGenerator = null;
       this.graphicsExporter = null;
-
       // Operation registry and app profile - installed by CamController.loadProfile
       this.registry = null;
       this.appProfile = null;
-      // Settings, populated by the controller via loadSettings(storageKey).
-      // userSettings is what the operator set, sparse, and the only part
-      // stored. settings is the effective view every reader uses, rebuilt
-      // by resolveSettings; settingSources records where each resolved
-      // value came from ('lock' | 'user' | 'setup' | 'schema').
-      this.userSettings = {};
-      this.settings = JSON.parse(JSON.stringify(D));
-      this.settingSources = {};
-      this.settingsStorageKey = null;
-
       // Universal workspace state
       // Scene owns the geometry tree, selection, the global workspace
       // transform (origin/rotation/mirror), spatial queries (pick,
       // marquee, viewport), AND coordinate-space conversions.
       this.scene = new Scene();
-
       this.machineClass = 'router';
       this.classByType = null;
-
       // Monotonic counter for every GLOBAL input a generated artifact
       // depends on but no per-operation flag watched: machine heights,
       // stock thickness and zero reference, the workspace transform,
       // the post-processor and the tool library. Artifacts stamp it;
       // isArtifactStale compares.
       this.settingsRevision = 0;
-
       this.scene.addTransformListener((change) => {
         if (change.action === 'setBoardBounds' || change.action === 'boardBoundsCleared') return;
         this.bumpSettingsRevision({ source: 'scene', action: change.action });
@@ -93,18 +65,14 @@
           this.store.refreshStaleFlags(op.id, { key: 'messages.operations.transformChanged' });
         }
       });
-
-
       // Initialise scene with an empty 100x100 board so the renderer
       // has something to fit on before any geometry loads.
       this.scene.initializeEmptyBoardBounds();
-
       // Geometry processors
       this.geometryProcessor = null;
       this.ingest = new OperationIngest(this);
       this.geometryOffsetter = null;
       this.initializationPromise = null;
-
       // Computed export programs, keyed by exportIntentKey. Reuse is a
       // decision, not a view concern - a headless caller of
       // computeExportPrograms gets the same reuse the modal does.
@@ -117,17 +85,12 @@
       return this.settings?.machine?.stock || null;
     }
 
-    /**
-     * Installs the operation registry.
-     */
+    /** Install the operation registry. */
     setRegistry(registry) {
       this.registry = registry;
       this.store.setRegistry(registry);
     }
 
-    /**
-     * Handler Registry
-     */
     registerHandler(type, handler) {
       this.handlers.set(type, handler);
       this.debug(`Registered handler for '${type}': ${handler.constructor.name}`);
@@ -139,28 +102,14 @@
       return handler;
     }
 
-    /**
-     * Processor Initialization
-     */
     async initializeProcessors() {
       if (this.isInitializing || this.isInitialized) return this.initializationPromise || true;
-
       this.isInitializing = true;
       this.debug('Initializing processors with Clipper2...');
-
-      const scale = this.appProfile.clipper2scale;
-      if (!scale || !Number.isFinite(scale)) {
-        console.error(`[Core] clipper2scale is invalid (${scale}). Check that the app profile loaded correctly.`);
-        this.isInitializing = false;
-        return false;
-      }
-
-      this.geometryProcessor = new GeometryProcessor({ clipper2scale: scale });
-
+      this.geometryProcessor = new GeometryProcessor();
       this.geometryOffsetter = new GeometryOffsetter(this.geometryProcessor);
       // Wait for Clipper2 WASM
       this.initializationPromise = this.geometryProcessor.initPromise;
-
       try {
         // initialize() reports a failed WASM load by resolving false.
         this.isInitialized = (await this.initializationPromise) === true;
@@ -204,55 +153,6 @@
     // Settings
 
     /**
-     * Base declarations under the app's deltas. `null` removes an entry;
-     * anything else is merged INTO the base entry, so a profile that only
-     * overrides `default` keeps the type, category, unit and bounds.
-     * Both the defaults seed and the settings form read this, so a profile
-     * can never render one shape and seed another.
-     */
-    machineSchema(appProfile) {
-      const schema = { ...MP };
-      for (const [path, override] of Object.entries(appProfile?.machineParameters || {})) {
-        if (override === null) delete schema[path];
-        else schema[path] = { ...schema[path], ...override };
-      }
-      return schema;
-    }
-
-    /**
-     * Reads the operator's stored settings and resolves the effective view.
-     * Only what the operator set is stored, the rule commitToOperation
-     * follows for operations: a value nobody chose follows the active setup
-     * and the schema, so a later change to either reaches it.
-     */
-    loadSettings(storageKey) {
-      this.settingsStorageKey = storageKey;
-      try {
-        this.userSettings = JSON.parse(this._storage.getItem(storageKey) ?? '{}');
-      } catch (error) {
-        console.warn('Error loading settings:', error);
-        this.userSettings = {};
-      }
-      this.resolveSettings();
-    }
-
-    /**
-     * Persists the operator's values. A failed write is reported once per
-     * session (settingsnotsaved): a full or blocked store fails every later
-     * save too, and a warning per edit would bury the status line.
-     */
-    saveSettings() {
-      try {
-        this._storage.setItem(this.settingsStorageKey, JSON.stringify(this.userSettings));
-      } catch (error) {
-        console.warn('Error saving settings:', error);
-        if (this._settingsUnsaved) return;
-        this._settingsUnsaved = true;
-        this._emit?.('settingsnotsaved', { error });
-      }
-    }
-
-    /**
      * Rebuilds the effective view - the one every reader uses - from
      * CAMConfig.defaults, the stored values and each setting's resolution:
      * the machine schema against the active post's setup, each post's own
@@ -285,6 +185,9 @@
       }
       this.settings = settings;
       this.settingSources = sources;
+      // Option gates follow the settings; every form reads this one copy.
+      const routePinned = ['user', 'lock'].includes(sources['gcode.rotaryRoute']);
+      this.optionGates = this.gcodeGenerator.getOptionGates(settings, routePinned);
     }
 
     /**
@@ -336,29 +239,14 @@
     }
 
     /**
-     * Stores the operator's value at a dot path and commits. Any path
-     * writes: a post declaring a new parameter needs no config edit. A
-     * setting the setup locks is not stored - nothing would read it.
-     * @returns {boolean} false when nothing changed
-     */
-    setSetting(path, value) {
-      if (this.settingSources[path] === 'lock' || readPath(this.settings, path) === value) return false;
-      writePath(this.userSettings, path, value);
-      this.commitSettings(path);
-      return true;
-    }
-
-    /**
      * Re-resolves after a change and runs the commit tail: store,
      * announce, and retire generated geometry an effective value moved
      * under. Compared on the resolved view, not the one path written: a
      * post switch can move every value its setup defaults or locks.
-     * A post switch stales indexed 3+1 operations only - indexed reads the
-     * post's rotary capability at generation (postCapabilityWarning), and
-     * MachineProcessor.insertIndexMoves drops the plans when the new post
-     * declares no 'a-word' route. Everything else under machine and gcode
-     * is re-derived in buildPipelineContext at export, except the entries
-     * that name the operation types they stale (`invalidates`).
+     * A post switch stales every generated operation. Other changes under
+     * machine and gcode are re-derived in buildPipelineContext at export,
+     * except the entries that name the operation types they stale
+     * (`invalidates`).
      * @param {string} path - what changed
      */
     commitSettings(path) {
@@ -374,9 +262,7 @@
         this.bumpSettingsRevision({ category });
       }
       const post = this.settings.gcode.postProcessor;
-      if (before.gcode.postProcessor !== post) {
-        this.store.invalidateIndexedOperations(this.gcodeGenerator.getProcessorInfo(post).label);
-      }
+      if (before.gcode.postProcessor !== post) this.store.invalidateForPost(this.gcodeGenerator.getProcessorInfo(post).label);
       for (const [p, def] of Object.entries(MP)) {
         if (!def.invalidates || readPath(before, p) === readPath(this.settings, p)) continue;
         const param = { key: `params.${p.slice(p.lastIndexOf('.') + 1)}.label` };
@@ -437,7 +323,6 @@
 
     /**
      * Machine-ready plans for ONE operation, stopping before G-code.
-     *
      * This is the same pipeline the exporter runs, with a single pair
      * and convertRotary off (the preview semantic MachineProcessor
      * already understands as previewMode). Three behaviours in that
@@ -450,7 +335,6 @@
      *   over the list it is given, so this run assumes its own tool
      *   is already in the spindle.
      * - convertDevelopedToRotary runs one cursor per call.
-     *
      * The job export recomputes as a batch rather than concatenating
      * these. Do not "optimise" that away.
      */
@@ -468,8 +352,8 @@
         new Error('Could not build a toolpath context for this operation'),
         {i18n: {key: 'messages.toolpaths.noContext'}}
       );
-      this.store.setToolpaths(operationId, { plans, warnings, metrics, generatedAt: Date.now() });
-      this.store.stampArtifact(operationId, 'toolpath'); 
+      this.store.setToolpaths(operationId, { plans, warnings, metrics });
+      this.store.stampArtifact(operationId, 'toolpath');
       this.store.updateStatistics();
       return { plans, warnings, metrics };
     }
@@ -525,6 +409,14 @@
             return ta !== tb ? ta - tb : a.index - b.index;
           })
           .map(entry => entry.pair);
+      }
+      // The cut that frees the part runs after every other operation, grouped by tool or not
+      const freesPart = pair => pair.context.computed?.toolpathPolicy?.releasesPart === true;
+      if (operationContextPairs.some(freesPart)) {
+        operationContextPairs = [
+          ...operationContextPairs.filter(pair => !freesPart(pair)),
+          ...operationContextPairs.filter(freesPart)
+        ];
       }
       const firstContext = operationContextPairs[0].context;
       let currentMachinePos = options.startPos || { x: 0, y: 0, z: firstContext.machine.safeZ };
@@ -587,8 +479,16 @@
         for (const w of this.machineProcessor.warnings || []) {
           pipelineWarnings.push({
             key: 'messages.toolpaths.operationNote',
-            values: { op: opName, note: w }
+            values: {op: opName, note: w}
           });
+        }
+        if (optimize) {
+          for (const w of this.toolpathOptimizer.warnings) {
+            pipelineWarnings.push({
+              key: 'messages.toolpaths.operationNote',
+              values: {op: opName, note: w}
+            });
+          }
         }
         allMachineReadyPlans.push(...machineReadyPlans);
         currentMachinePos = endPos;
@@ -748,10 +648,122 @@
     }
 
     /**
+     * Router drills whose preview holds more than one bit: a split writes each of them as a
+     * file per bit.
+     * @param {Object[]} operations
+     * @returns {Object[]}
+     */
+    splittableDrills(operations) {
+      return operations.filter(
+        op =>
+          op.type === 'drill' &&
+          this.machineClassOf(op) === 'router' &&
+          DrillHandler.splitDrillFiles(op).length > 1
+      );
+    }
+
+    /**
+     * An export as the user wants it, settled against its job: each option applies only where
+     * it can. The gates run in dependency order, each on the intent the ones before it settled.
+     * The Export Manager shows the reasons beside its options; a headless caller gets the intent
+     * the panel would export.
+     * @param {Object} wanted - operations, in cut order; singleFile, splitDrills, zip,
+     *  includeComments, verboseComments, optimize, toolChanges, groupByTool: true where wanted,
+     *  a missing one is off; baseName, laserPadding, stencilPadding, stock
+     * @param {ParameterStore} parameterStore
+     * @returns {{intent: Object, reasons: Object, plan: Object, tooling: Object, support: Object}}
+     *  reasons: per option, null where it applies, else a message saying why not
+     */
+    settleExportIntent(wanted, parameterStore) {
+      const caps = this.gcodeGenerator.getProcessorInfo(this.settings.gcode.postProcessor).capabilities;
+      const operations = wanted.operations;
+      const intent = {
+        operations,
+        operationIds: operations.map(op => op.id),
+        singleFile: false,
+        splitDrillOpIds: [],
+        optimize: false,
+        includeComments: false,
+        verboseComments: false,
+        toolChanges: false,
+        groupByTool: false,
+        zip: false,
+        baseName: wanted.baseName ?? '',
+        laserPadding: wanted.laserPadding,
+        stencilPadding: wanted.stencilPadding,
+        stock: wanted.stock ?? null
+      };
+      const reasons = {};
+      const why = key => ({ key: `modals.exporter.reasons.${key}` });
+      // An option applies when no gate closes it and the user wants it
+      const gate = (option, reason) => {
+        reasons[option] = reason;
+        return reason === null && wanted[option] === true;
+      };
+      intent.singleFile = gate(
+        'singleFile',
+        this.planExportFiles(intent).canCombine ? null : why('nothingToCombine')
+      );
+      const drills = operations.filter(op => op.type === 'drill' && this.machineClassOf(op) === 'router');
+      const splittable = this.splittableDrills(drills);
+      const split = gate(
+        'splitDrills',
+        intent.singleFile
+          ? why('singleFileOn')
+          : drills.length === 0
+            ? why('noDrill')
+            : splittable.length > 0
+              ? null
+              : why('oneBit')
+      );
+      if (split) intent.splitDrillOpIds = splittable.map(op => op.id);
+      const plan = this.planExportFiles(intent);
+      intent.zip = gate('zip', plan.files.length > 1 ? null : why('oneFile'));
+      // Every SVG carries the comment block; G-code only where the post can hold comments.
+      const gcodeComments =
+        plan.files.length === 0 ||
+        plan.files.some(file => file.format === 'gcode' && caps.supportsComments);
+      const commented = gcodeComments || plan.files.some(file => file.format === 'svg');
+      intent.includeComments = gate('includeComments', commented ? null : why('notOnPost'));
+      // Verbose notes extend the G-code header: they need comments on and a G-code file that
+      // carries them.
+      intent.verboseComments = gate(
+        'verboseComments',
+        !intent.includeComments ? why('commentsOff') : gcodeComments ? null : why('gcodeOnly')
+      );
+      intent.optimize = gate('optimize', null);
+      // A split file holds one bit by construction; only whole-operation files can need a swap.
+      const routerIds = operations.filter(op => this.machineClassOf(op) === 'router').map(op => op.id);
+      const fileGroups = plan.files.filter(file => file.route === 'router' && !file.splitKey).map(file => file.operationIds);
+      const tooling = routerIds.length
+        ? this.pipelineContext.describeExportTooling(routerIds, parameterStore, fileGroups)
+        : { shared: [], hasMultiToolFile: false, staged: [] };
+      const support = this.pipelineContext.describeToolChangeSupport(intent, parameterStore, tooling);
+      intent.toolChanges = gate(
+        'toolChanges',
+        !support.supported
+          ? why('notOnPost')
+          : tooling.hasMultiToolFile
+            ? null
+            : why('oneToolPerFile')
+      );
+      intent.groupByTool = gate(
+        'groupByTool',
+        !intent.singleFile
+          ? why('singleFileOnly')
+          : tooling.hasMultiToolFile
+            ? null
+            : why('oneToolInFile')
+      );
+      return { intent, reasons, plan, tooling, support };
+    }
+
+    /**
      * G-code for each planned router file, keyed by file key.
      * @param {Array} files planExportFiles entries; other routes are skipped
      * @param {Object} intent {singleFile, optimize, includeComments, verboseComments, toolChanges, groupByTool}
      * @param {parameterStore} parameterStore
+     * @param {Object} intent {singleFile, optimize, includeComments, verboseComments, toolChanges, groupByTool, stock}
      * @returns {Object} keyed results: { [key]: { gcode, lineCount, planCount, estimatedTime, totalDistance, label } }
      */
     async generateGCodeResults(files, intent, parameterStore) {
@@ -766,6 +778,7 @@
         verboseComments: intent.verboseComments,
         lineNumbers: gcode.lineNumbers,
         lineNumberStep: gcode.lineNumberStep,
+        arcResolution: gcode.arcResolution,
         singleFile: intent.singleFile,
         toolChanges: intent.toolChanges,
         groupByTool: intent.groupByTool,
@@ -779,6 +792,7 @@
         maxFeed: machine.speeds.maxFeed,
         coolant: machine.coolant,
         vacuum: machine.vacuum,
+        stock: intent.stock ?? null
       };
       const optimize = intent.optimize !== false;
       const results = {};
@@ -832,6 +846,7 @@
         verboseComments: !!intent.verboseComments,
         toolChanges: !!intent.toolChanges,
         groupByTool: !!intent.groupByTool,
+        stock: intent.stock ?? null
       });
     }
 
@@ -974,6 +989,156 @@
       return pairs;
     }
 
+    /**
+     * The job a batch of plans makes, described once for the job notes: the app, post and
+     * units, its tools by number (each operation's snapshot), the rotary frame or the stock
+     * box, and its operations in the order their moves run, each at the index of the plan its
+     * moves start at. With verbose comments the operations also carry what they cut with,
+     * their deepest Z and their drill rows. Z is in the plans' frame; the post lifts it by its
+     * datum.
+     * @param {Array<{operation: Object, context: Object}>} pairs - the batch's operations
+     * @param {Array<ToolpathPlan>} plans - the batch, machine-ready
+     * @param {Object} options - generator options: postProcessor, units, stock, verboseComments
+     * @returns {{app: ?string, post: string, units: string, tools: Object[], rotary: ?Object,
+     *  stock: ?Object, operations: Object[]}}
+     */
+    describeJob(pairs, plans, options) {
+      const contexts = new Map(pairs.map(({ operation, context }) => [operation.id, context]));
+      const tools = new Map();
+      for (const plan of plans) {
+        const tool = plan.metadata?.tool;
+        if (tool?.number > 0 && !tools.has(tool.number)) tools.set(tool.number, tool);
+      }
+      return {
+        app: this.appProfile?.meta?.app ?? null,
+        post: options.postProcessor,
+        units: options.units === 'inch' ? 'inch' : 'mm',
+        tools: [...tools.keys()].sort((p, q) => p - q).map(n => this.describeTool(n, tools.get(n))),
+        rotary: this.describeRotary(plans),
+        stock: options.stock ? { ...options.stock, shape: 'box' } : null,
+        operations: this.describeOperations(plans, contexts, options.verboseComments === true)
+      };
+    }
+
+    /**
+     * One tool of the job: its number, type and geometry. A drill row's cutter has no snapshot,
+     * so its library entry and the row's diameter stand in.
+     */
+    describeTool(n, tool) {
+      if (tool.geometry) return { n, type: tool.type, geometry: { ...tool.geometry } };
+      const entry = tool.id ? this.toolLibrary?.getTool(tool.id) : null;
+      const geometry = { ...entry?.geometry };
+      if (tool.diameter > 0 && !ToolProfile.TYPES[entry?.type]?.tapered) geometry.diameter = tool.diameter;
+      return { n, type: entry?.type ?? tool.type, geometry };
+    }
+
+    /**
+     * How the job turns the part, or null when it does not. An axis word carries degrees
+     * (a-word) or mm of arc (a-linear), and Z is measured from the axis; with no word, Y carries
+     * the arc (wrapped-linear) and Z is measured from the blank's top. An indexed job adds the
+     * angles of its faces.
+     */
+    describeRotary(plans) {
+      const first = key => plans.find(p => p.metadata?.[key])?.metadata[key];
+      const word = first('rotaryAxisWord');
+      // The blank: the radius a turning job is developed at, else the circle an indexed blank's corners sweep
+      const radius = first('refRadius') ?? first('indexedClearRadius') ?? 0;
+      const diameter = radius > 0 ? 2 * radius : null;
+      if (word) {
+        const linear = plans.some(p => p.metadata?.rotaryAxisWord && p.metadata.rotaryUnits === 'mm');
+        const faces = [...new Set(plans.map(p => p.metadata?.indexedA).filter(a => a != null))];
+        return {
+          route: linear ? 'a-linear' : 'a-word',
+          axis: word === 'B' ? 'y' : 'x',
+          z: 0,
+          diameter,
+          faces: faces.length > 0 ? faces : null
+        };
+      }
+      return radius > 0 ? { route: 'wrapped-linear', axis: 'x', z: -radius, diameter, faces: null } : null;
+    }
+
+    /**
+     * The job's operations in the order their moves run. MachineProcessor opens every
+     * operation's batch with an init plan and fills the tool of its first cut back onto it; the
+     * cutting plans carry the operation's id and the tool they cut with, so `tools` lists a
+     * multi-tool drill's bits in the order they cut.
+     */
+    describeOperations(plans, contexts, verbose) {
+      const operations = [];
+      let start = 0;
+      let op = null;
+      for (let i = 0; i < plans.length; i++) {
+        const plan = plans[i];
+        if (i > 0 && plan.operationId === 'init') {
+          start = i;
+          op = null;
+        }
+        if (!op) {
+          const operation = this.store.getOperation(plan.operationId);
+          if (!operation) continue;
+          const first = plans[start].metadata?.tool;
+          op = {
+            n: operations.length + 1,
+            start,
+            type: operation.type,
+            tool: first?.number > 0 ? first.number : null,
+            tools: [],
+            file: operation.sourceLabel || operation.file?.name || null
+          };
+          const context = contexts.get(operation.id);
+          if (verbose && context) Object.assign(op, this.describeCut(operation, context, plans));
+          operations.push(op);
+        }
+        const tool = plan.metadata?.tool;
+        if (tool?.number > 0 && tool.diameter > 0 && !op.tools.some(t => t.n === tool.number)) op.tools.push({ n: tool.number, diameter: tool.diameter });
+      }
+      return operations;
+    }
+
+    /**
+     * What an operation cut with, for verbose job notes: its feeds or, for a multi-tool drill,
+     * its rows, its depth and step, its stepover and its deepest Z.
+     */
+    describeCut(operation, context, plans) {
+      const { tool, cutting, strategy, drillTable } = context;
+      const metadata = operation.offsets?.[0]?.metadata ?? null;
+      const cut = {};
+      if (tool.cutsWithOwnTool) {
+        Object.assign(cut, { feed: cutting.feedRate, plunge: cutting.plungeRate, spindle: cutting.spindleSpeed });
+      } else {
+        // A multi-tool drill cuts only with its rows' bits; a row's null feed keeps the operation's
+        cut.holes = Object.values(drillTable?.rows ?? {})
+          .filter(row => row.strategy !== 'skip')
+          .map((row, index) => ({
+            n: index + 1,
+            size: row.diameter,
+            slots: row.slots > 0 ? row.slots : null,
+            tool: tool.drillNumbers?.[row.key] ?? null,
+            diameter: row.toolDiameter > 0 ? row.toolDiameter : row.diameter,
+            feed: row.cutting?.feedRate ?? cutting.feedRate,
+            plunge: row.cutting?.plungeRate ?? cutting.plungeRate,
+            spindle: row.cutting?.spindleSpeed ?? cutting.spindleSpeed
+          }));
+      }
+      // Unsigned: EasyTrace stores depths negative, EasyShape positive
+      if (Number.isFinite(strategy.cutDepth)) {
+        cut.depth = Math.abs(strategy.cutDepth);
+        if (strategy.multiDepth && Math.abs(strategy.depthPerPass) > 0) cut.step = Math.abs(strategy.depthPerPass);
+      }
+      cut.stepover = strategy.stepOver;
+      // 3D results: the stepover each pass ran with
+      if (metadata?.roughStepover > 0) cut.roughStepover = metadata.roughStepover;
+      if (metadata?.finishStepover > 0) cut.finishStepover = metadata.finishStepover;
+      let zmin = Infinity;
+      for (const plan of plans) {
+        if (plan.operationId !== operation.id || plan.metadata?.synthetic) continue;
+        for (const cmd of plan.commands) if (cmd.z != null && cmd.z < zmin) zmin = cmd.z;
+      }
+      if (Number.isFinite(zmin)) cut.zmin = zmin;
+      return cut;
+    }
+
     /** Internal: buildContext → computePlans → generate G-code. */
     async generateGCode(operationIds, optimize, genOptions, parameterStore) {
       // Reordering is the user's call, not a side effect of asking for
@@ -990,30 +1155,15 @@
       }
       // Nothing reached the stages: the caller omits this file and reports it.
       if (pairs.length === 0) return { gcode: null };
-      // Verbose comments word each operation from the context its plans were built from.
-      const options = genOptions?.verboseComments
-        ? {
-            ...genOptions,
-            operationNotes: new Map(
-              pairs.map(({ operation, context }) => [
-                operation.id,
-                {
-                  tool: context.tool,
-                  cutting: context.cutting,
-                  strategy: context.strategy,
-                  drillTable: context.drillTable,
-                  metadata: operation.offsets?.[0]?.metadata ?? null
-                },
-              ]),
-            ),
-          }
-        : genOptions;
+      // The job notes describe the batch once; the post writes them (GCodeGenerator.jobNotes)
+      const options = genOptions?.includeComments ? { ...genOptions, job: this.describeJob(pairs, plans, genOptions) } : genOptions;
       const gcode = this.gcodeGenerator.generate(plans, options);
       const lineCount = typeof gcode === 'string' && gcode.length > 0 ? gcode.trim().split('\n').length : 0;
       return {
         gcode,
         lineCount,
         planCount: plans.length,
+        jobNotes: this.gcodeGenerator.lastJobNotes,
         estimatedTime: metrics.estimatedTime,
         totalDistance: metrics.totalDistance,
         toolChanges: this.gcodeGenerator.lastToolChangeCount || 0,
@@ -1045,51 +1195,8 @@
     }
 
     debug(message, data = null) {
-      if (debugState.enabled) {
-        if (data !== null) console.log(`[Core] ${message}`, data);
-        else console.log(`[Core] ${message}`);
-      }
+      DebugLog.log('CamCore', message, data);
     }
-  }
-
-  // Internal Utilities
-
-  /**
-   * Deep-merges one or more source objects into target.
-   * Arrays are replaced, not concatenated. Pure utility - no class dependency.
-   */
-  function mergeDeep(target, ...sources) {
-    for (const source of sources) {
-      for (const key of Object.keys(source)) {
-        if (
-          source[key] &&
-          typeof source[key] === 'object' &&
-          !Array.isArray(source[key]) &&
-          target[key] &&
-          typeof target[key] === 'object' &&
-          !Array.isArray(target[key])
-        ) {
-          mergeDeep(target[key], source[key]);
-        } else {
-          target[key] = source[key];
-        }
-      }
-    }
-    return target;
-  }
-
-  /** The value at a dot path, or undefined. */
-  function readPath(object, path) { return path.split('.').reduce((node, key) => node?.[key], object); }
-
-  /** Writes a value at a dot path, creating the objects on the way. */
-  function writePath(object, path, value) {
-    const keys = path.split('.');
-    let node = object;
-    for (const key of keys.slice(0, -1)) {
-      if (!node[key] || typeof node[key] !== 'object') node[key] = {};
-      node = node[key];
-    }
-    node[keys[keys.length - 1]] = value;
   }
 
   ROOT.CamCore = CamCore;

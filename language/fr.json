@@ -48,8 +48,10 @@
       "progress": "Progression du chargement de l'application"
     },
     "toolbar": {
-      "label": "Barre d'outils principale",
       "actions": "Actions",
+      "label": "Barre d'outils principale",
+      "closeProgram": "Fermer le programme",
+      "pasteProgram": "Coller du code G",
       "openFiles": "Importer des fichiers…",
       "exportManager": "Exporter les fichiers…",
       "exportCanvas": "Exporter le SVG du canevas",
@@ -75,7 +77,40 @@
     "canvas": {
       "label": "Canevas",
       "view2d": "Canevas de rendu 2D",
-      "view3d": "Fenêtre 3D. Touches fléchées pour orbiter, Maj + flèches pour déplacer, plus et moins pour zoomer, Début pour ajuster."
+      "view3d": "Fenêtre 3D. Touches fléchées pour orbiter, Maj + flèches pour déplacer, plus et moins pour zoomer, Début pour ajuster.",
+      "empty": {
+        "title": "Aucun programme ouvert",
+        "text": "Déposez des fichiers de code G, ou une archive zip de ceux-ci, n'importe où sur la page.",
+        "open": "Ouvrir du code G…",
+        "paste": "Coller du code G"
+      }
+    },
+    "playback": {
+      "label": "Lecture",
+      "start": "Au début",
+      "startTip": "Au début (Ctrl+Gauche)",
+      "back": "Mouvement précédent",
+      "backTip": "Mouvement précédent (Gauche)",
+      "play": "Lecture",
+      "playTip": "Lecture (Espace)",
+      "pause": "Pause",
+      "pauseTip": "Pause (Espace)",
+      "stop": "Arrêter",
+      "stopTip": "Arrêter (S)",
+      "forward": "Mouvement suivant",
+      "forwardTip": "Mouvement suivant (Droite)",
+      "end": "À la fin",
+      "endTip": "À la fin (Ctrl+Droite)",
+      "scrubber": "Position dans le programme",
+      "speed": "Vitesse de lecture",
+      "speedValue": "{speed}×",
+      "time": "{elapsed} / {total}",
+      "readout": {
+        "label": "Position",
+        "line": "Ligne",
+        "speed": "V",
+        "speedTip": "Vitesse instantanée sur les rampes d'accélération (mm/min)"
+      }
     },
     "sidebars": {
       "right": "Paramètres"
@@ -126,7 +161,12 @@
     "expandLog": "Cliquer pour agrandir le journal",
     "toggleLog": "Afficher/masquer le journal d'état",
     "progress": "Progression de l'opération",
-    "logHintViz": "Basculez les messages de débogage verbeux dans le panneau Viz."
+    "logHintViz": "Basculez les messages de débogage verbeux dans le panneau Viz.",
+    "programIdle": "{file} - {moves}",
+    "moveCount": {
+      "one": "{count} mouvement",
+      "other": "{count} mouvements"
+    }
   },
   "progress": {
     "overlay": "{label}…",
@@ -154,6 +194,7 @@
     "vcarveFloors": "Préparation des fonds {done}/{total}",
     "slicingMesh": "Découpage du maillage",
     "compensating": "Compensation en cours",
+    "unpackingArchive": "Extraction de {file}",
     "upsampling": "Suréchantillonnage en cours",
     "emitRoughing": "Émission de l'ébauche",
     "emitFinishing": "Émission de la finition",
@@ -245,7 +286,9 @@
       "xOffset": "Décalage d'origine X du brut en mm",
       "yOffset": "Décalage d'origine Y du brut en mm",
       "fit": "Ajuster à l'objet",
-      "fitTip": "Ajuster le brut à la taille de la forme. Les objets 3D définissent également l'épaisseur."
+      "fitTip": "Ajuster le brut à la taille de la forme. Les objets 3D définissent également l'épaisseur.",
+      "defaultMargins": "Marges par défaut",
+      "defaultMarginsTip": "Brut avec 10 mm autour des coupes, sa face supérieure à la surface et 1 mm sous la coupe la plus profonde"
     },
     "transform": {
       "title": "Transformation de forme",
@@ -261,6 +304,9 @@
     },
     "machine": {
       "title": "Paramètres machine"
+    },
+    "render": {
+      "title": "Rendu"
     },
     "inspector": {
       "title": "Paramètres d'opération",
@@ -415,6 +461,50 @@
         "paths": "<strong>Nombre de trajectoires :</strong> {count}",
         "skippedPads": "<strong>Pastilles en chevauchement ignorées :</strong> {count}"
       }
+    },
+    "program": {
+      "title": "Programme",
+      "none": "Aucun programme ouvert",
+      "files": "Fichiers",
+      "editTools": "Détails des outils…",
+      "distance": "Distance",
+      "file": "Fichier",
+      "lines": "Lignes",
+      "moves": "Mouvements",
+      "tools": "Outils",
+      "time": "Durée d'exécution",
+      "units": "Unités",
+      "rotary": "Mot rotatif",
+      "warnings": "Avertissements",
+      "values": {
+        "range": "{min} à {max}",
+        "distance": "{feed} mm en avance, {rapid} mm en rapide",
+        "toolDiameter": "T{number} ⌀{diameter:mm}",
+        "toolUnnamed": "Sans mot T ⌀{diameter:mm}",
+        "none": "Aucun",
+        "mm": "Millimètres (G21)",
+        "inch": "Pouces (G20)",
+        "timeUnfed": {
+          "one": "{time}, plus {count} mouvement sans vitesse d'avance",
+          "other": "{time}, plus {count} mouvements sans vitesse d'avance"
+        },
+        "warnings": {
+          "one": "{count} avertissement",
+          "other": "{count} avertissements"
+        }
+      }
+    },
+    "commands": {
+      "title": "Commandes",
+      "label": "Lignes du programme",
+      "follow": "Suivre la lecture",
+      "goTo": "Ligne",
+      "goToLabel": "Aller à la ligne",
+      "page": "Lignes {first}-{last} sur {count}",
+      "pagePrev": "Lignes précédentes",
+      "pageNext": "Lignes suivantes",
+      "empty": "Collez un programme ici, ou déposez des fichiers n'importe où sur la page",
+      "pastedName": "Programme collé"
     }
   },
   "modals": {
@@ -516,7 +606,7 @@
         },
         "generate": {
           "title": "Générer la géométrie",
-          "text": "Sélectionnez un fichier, réglez les paramètres d'outil, cliquez sur Générer les décalages »"
+          "text": "Sélectionnez un fichier, réglez les paramètres d'outil, cliquez sur Générer les décalages"
         },
         "previewExport": {
           "title": "Aperçu et exportation",
@@ -537,6 +627,22 @@
         "exportGcode": {
           "title": "Exporter le G-code",
           "text": "Générez et téléchargez des fichiers prêts pour la machine"
+        },
+        "openProgram": {
+          "title": "Ouvrir un programme",
+          "text": "Déposez des fichiers de code G, ou une archive zip de ceux-ci, n'importe où sur la page, ou utilisez Ouvrir du code G dans le menu Actions"
+        },
+        "playProgram": {
+          "title": "Lire le programme",
+          "text": "La touche Espace lance et met en pause ; le curseur, les touches fléchées et les boutons de pas parcourent le programme"
+        },
+        "inspectProgram": {
+          "title": "Inspecter une ligne",
+          "text": "Choisissez un mouvement dans la vue 3D ou une ligne dans la liste : la lecture se place au début de sa commande"
+        },
+        "stockProgram": {
+          "title": "Observer le brut",
+          "text": "Définissez le brut et la forme de chaque outil pour voir la matière retirée à chaque mouvement"
         }
       },
       "shortcuts": {
@@ -565,13 +671,25 @@
         "originBottomLeft": "Origine en bas à gauche",
         "originCenter": "Origine au centre",
         "originSave": "Enregistrer l'origine actuelle",
+        "operationTypes": "Choisir le type d'opération, dans l'ordre des onglets",
         "toggleGrid": "Basculer la grille",
         "toggleWireframe": "Basculer le fil de fer",
         "cycleOperations": "Faire défiler les opérations chargées d'un type : 1 Isolation, 2 Perçage, 3 Évidement, 4 Pochoir, 5 Découpe",
         "focusZones": "Parcourir les zones de focalisation",
         "removeOperation": "Retirer l'opération sélectionnée",
         "toggleVisibility": "Basculer la visibilité du calque",
-        "showHelp": "Afficher cette aide"
+        "showHelp": "Afficher cette aide",
+        "playback": "Lecture",
+        "togglePlay": "Lire ou mettre en pause",
+        "stop": "Arrêter : retour au début, tout le programme affiché",
+        "step": "Mouvement précédent ou suivant",
+        "ends": "Au début ou à la fin",
+        "toEnd": "Afficher le programme terminé",
+        "orbitKeys": "Orbiter, lorsque la vue 3D a le focus",
+        "listKeys": "Parcourir les lignes du programme, lorsque la liste a le focus",
+        "openFiles": "Ouvrir des fichiers de code G",
+        "pauseOrDeselect": "Mettre en pause, puis désélectionner la ligne",
+        "verbose": "Activer/désactiver le débogage verbeux"
       },
       "a11y": {
         "title": "Navigation pour l'accessibilité",
@@ -580,7 +698,8 @@
         "toolbar": "<strong>Barre d'outils :</strong> Actions supérieures et modes de vue",
         "tree": "<strong>Arborescence des opérations :</strong> Barre latérale gauche (navigation dans les fichiers)",
         "properties": "<strong>Propriétés :</strong> Barre latérale droite (paramètres)",
-        "skipNote": "Remarque : Utilisez le <strong>Lien d'évitement</strong> (Touche Tab au chargement) pour sauter au canevas."
+        "skipNote": "Remarque : Utilisez le <strong>Lien d'évitement</strong> (Touche Tab au chargement) pour sauter au canevas.",
+        "playback": "<strong>Lecture :</strong> La barre sous la vue 3D"
       },
       "tips": {
         "title": "Conseils rapides",
@@ -589,7 +708,9 @@
         "protel": "Les extensions Protel aident à attribuer efficacement les fichiers déposés",
         "eyeIcon": "Utilisez l'icône d'œil dans l'arborescence pour basculer la visibilité du calque",
         "mouse": "La molette de la souris zoome ; le clic central ou droit déplace la vue",
-        "vizPanel": "Consultez le panneau Visualisation (en bas à gauche) pour les options de débogage"
+        "vizPanel": "Consultez le panneau Visualisation (en bas à gauche) pour les options de débogage",
+        "records": "Les programmes d'EasyCAM5000 embarquent leurs outils, leur brut et leur configuration rotative ; les autres programmes peuvent demander les détails des outils",
+        "findText": "La recherche du navigateur (Ctrl+F) atteint les lignes du programme"
       },
       "feedback": {
         "title": "Problèmes et retours",
@@ -701,7 +822,8 @@
         "text": "Valable s'il s'agit d'un même outil physique - EasyCAM compare les tailles, pas les noms de la bibliothèque d'outils. S'il s'agit d'outils différents, attribuez à chacun son propre numéro d'outil dans la section Outil de l'étape de géométrie.",
         "size": "⌀{diameter:mm} ({label})"
       },
-      "stencilSeparate": "Exporté dans un fichier séparé - le matériau du pochoir nécessite une configuration distincte."
+      "stencilSeparate": "Exporté dans un fichier séparé - le matériau du pochoir nécessite une configuration distincte.",
+      "releasesPartLast": "Détache la pièce, donc s'exécute toujours en dernier."
     },
     "drillTooling": {
       "title": "Outillage de perçage",
@@ -767,8 +889,45 @@
       },
       "inherit": "op"
     },
+    "toolDetails": {
+      "title": "Détails des outils",
+      "subtitle": {
+        "one": "{file} - {count} outil",
+        "other": "{file} - {count} outils"
+      },
+      "notice": "Définissez le type et la taille de chaque outil afin que le brut soit usiné comme sur la machine. Les valeurs fournies par le fichier sont préremplies ; les autres utilisent la valeur par défaut affichée.",
+      "columns": {
+        "number": "T#",
+        "type": "Type",
+        "diameter": "⌀ (mm)",
+        "cornerRadius": "R de coin (mm)",
+        "tipDiameter": "⌀ pointe (mm)",
+        "angle": "Angle (°)",
+        "angleTip": "Fraise en V : angle total. Conique hémisphérique : angle par côté. Foret : angle de pointe.",
+        "effectiveDiameter": "⌀ effectif (mm)",
+        "cuttingLength": "Longueur de coupe (mm)",
+        "flutes": "Dents",
+        "shankDiameter": "⌀ queue (mm)",
+        "totalLength": "Longueur totale (mm)",
+        "holderDiameter": "⌀ porte-outil (mm)",
+        "holderStickout": "Dépassement (mm)",
+        "source": "Source"
+      },
+      "cellAria": "{column}, {tool}",
+      "unnamed": "Sans mot T"
+    },
     "warning": {
       "title": "Avertissement"
+    },
+    "zip": {
+      "notArchive": "Pas une archive zip",
+      "unsupportedFormat": "Utilise ZIP64 ou s'étend sur plusieurs disques, ce que ce lecteur n'ouvre pas",
+      "unsupportedBrowser": "Ce navigateur ne peut pas décompresser les archives",
+      "tooLarge": "Se décompresse à plus de {max} Mo",
+      "damaged": "Endommagé ou incomplet",
+      "empty": "Ne contient aucun fichier",
+      "encrypted": "Protégé par mot de passe",
+      "unsupportedMethod": "Compressé avec la méthode {method} ; seuls les fichiers stockés (stored) et compressés par deflate s'ouvrent"
     }
   },
   "dialogs": {
@@ -891,7 +1050,8 @@
       "noToolSkipped": {
         "one": "{feature} : {count} élément ignoré - aucun outil utilisable attribué",
         "other": "{feature} : {count} éléments ignorés - aucun outil utilisable attribué"
-      }
+      },
+      "pointDepth": "Les trous débouchants descendent de {depth:mm} supplémentaires pour la pointe du foret, afin de déboucher à plein diamètre."
     },
     "quickstart": {
       "willShow": "Le démarrage rapide s'affichera lors de la prochaine visite"
@@ -932,9 +1092,13 @@
       "operationLabel": "{type} : {name}",
       "featureLabel": "{operation} - {feature}",
       "noToolChange": "{post} ne prend pas en charge le changement d'outil, mais un fichier de ce travail contient plusieurs outils. Désactivez l'exportation en fichier unique, séparez les fichiers de perçage ou attribuez un seul numéro d'outil à ces opérations.",
+      "toolNumberLimit": "{post} accepte les numéros d'outil jusqu'à T{max}, mais ce travail utilise T{tool}. Utilisez un numéro d'outil inférieur.",
+      "toolTableLimit": "La table d'outils de {post} contient de T1 à T{max}, mais ce travail utilise T{tool}. Utilisez un numéro d'outil inférieur, ou réglez Décalage de longueur d'outil sur Aucun.",
       "routeIsReplacement": "Le routage rotatif de la machine est défini sur le remplacement d'axe, qui transmet la longueur d'arc sur le mot Y.",
       "noRotaryWord": "{post} ne dispose pas du mot {word} pour une rotation autour de {axis} - l'indexation 3+1 ne peut pas être générée.",
+      "rotaryTravel": "Ce programme fait tourner le 4e axe {turns} fois, mais {post} a une course rotative limitée (un tour). Usinez le long de l'axe (motif de finition Le long de l'axe, ébauche le long de l'axe), utilisez la cinématique indexée, ou choisissez un post-processeur à rotation continue.",
       "rotaryNeedsMetric": "L'exportation rotative (4e axe) nécessite des unités métriques. Réglez les unités du G-code sur mm.",
+      "rotaryNotContinuous": "{post} a une course rotative limitée, et ce motif continue à faire tourner le 4e axe.",
       "postNotFound": "Post-processeur {post} introuvable",
       "noToolNumber": "Aucun numéro d'outil résolu pour ce travail - le programme ne contient aucun mot T.",
       "spindleCapped": "La vitesse de broche de {rpm} tr/min dépasse le maximum de {max} tr/min de {post} ; le programme fera tourner la broche à {max} tr/min.",
@@ -972,6 +1136,10 @@
       "pngEmpty": "L'encodage PNG n'a renvoyé aucune donnée."
     },
     "view": {
+      "canvasEmpty": "Rien sur le canevas à exporter",
+      "canvasExported": "Canevas exporté avec succès",
+      "canvasFailed": "Échec de l'exportation du canevas : {error}",
+      "contextFailed": "Les paramètres du programme n'ont pas pu être appliqués : {error}",
       "no3dContainer": "Conteneur de la vue 3D manquant dans la page",
       "view3dActive": "Vue 3D active. F2 pour revenir à la 2D.",
       "view3dFailed": "Échec de l'aperçu 3D : {error}",
@@ -979,12 +1147,7 @@
       "verboseOn": "Débogage verbeux activé",
       "verboseOff": "Débogage verbeux désactivé",
       "zoneFocused": "{zone} sélectionnée",
-      "canvasEmpty": "Rien sur le canevas à exporter",
-      "canvasExported": "Canevas exporté avec succès",
-      "canvasFailed": "Échec de l'exportation du canevas : {error}",
       "gpuLost": "La vue 3D a perdu son périphérique GPU ({error}). Recharger la page peut rétablir la situation.",
-      "enableFirst": "Activez d'abord {option} »",
-      "uiInitFailed": "Erreur d'initialisation : {error}",
       "fusionFailed": "Échec de la fusion : {error}"
     },
     "files": {
@@ -1039,7 +1202,12 @@
         "other": "{file} chargé : {count} perçages (format deviné !)"
       },
       "unknownOperationType": "Type d'opération inconnu : {type}",
-      "invalidType": "Type de fichier invalide pour {type}. Attendu : {extensions}"
+      "invalidType": "Type de fichier invalide pour {type}. Attendu : {extensions}",
+      "programLoaded": "{file} ouvert : {moves}",
+      "programListed": "{file} ajouté aux Fichiers",
+      "programClosed": "{file} fermé",
+      "pasteRefused": "Le presse-papiers n'a pas pu être lu. Collez avec Ctrl+V ou déposez le fichier à la place.",
+      "pasteEmpty": "Le presse-papiers ne contient aucun texte."
     },
     "machine": {
       "postSwitched": "Basculé vers {post}. Recalculez les parcours d'outil pour appliquer les changements."
@@ -1086,7 +1254,7 @@
       "categorySelected": "Catégorie {category}",
       "generationFailed": "Échec de la génération : {error}",
       "removed": "Opération retirée",
-      "paramChanged": "« {param} a changé après la génération - régénérez avant d'exporter.",
+      "paramChanged": "{param} a changé après la génération - régénérez avant d'exporter.",
       "machineChanged": "Machine changée pour {machine} - régénérez avant d'exporter.",
       "notFound": "Opération {id} introuvable",
       "noHandler": "Aucun gestionnaire pour {type} : {error}",
@@ -1098,7 +1266,7 @@
       "invalidCleared": "Géométrie invalide effacée. Prêt à régénérer.",
       "stageFailed": "Échec de {stage} : {error}",
       "staleParams": "Les paramètres ont changé après la génération - régénérez avant d'exporter.",
-      "postChangedIndexed": "Post-processeur changé pour {post}. L'indexation 3+1 nécessite un mot rotatif en degrés - régénérez pour revérifier.",
+      "postChanged": "Post-processeur changé pour {post}. L'indexation 3+1 nécessite un mot rotatif en degrés - régénérez pour revérifier.",
       "transformChanged": "La transformation de l'espace de travail a changé - recalculez les parcours d'outil avant d'exporter.",
       "superseded": "Génération remplacée par une requête plus récente",
       "cancelled": "Génération annulée - l'opération a été laissée non générée.",
@@ -1158,7 +1326,9 @@
     },
     "stock": {
       "noOriginTarget": "Rien sur quoi placer l'origine",
-      "nothingToFit": "Rien à quoi ajuster le brut"
+      "nothingToFit": "Rien à quoi ajuster le brut",
+      "removalFailed": "Échec de l'enlèvement de matière : {error}",
+      "carverStalls": "Le simulateur {index} s'est bloqué deux fois au mouvement {move} ; ses lignes restent inchangées"
     },
     "cutout": {
       "closed": "Tracés de découpe fermés automatiquement.",
@@ -1201,7 +1371,8 @@
       "slotDropped": "Rainure sur ligne médiane ignorée - définissez {missing} sur l'opération et régénérez.",
       "slotTooShort": "Rainure sur ligne médiane ignorée - la trajectoire générée comporte moins de deux points.",
       "slotNoExit": "Rainure sur ligne médiane ignorée - aucun point de sortie résolu à partir de son contour.",
-      "tabsSkipped": "Attaches ignorées sur les contours trop courts pour les contenir."
+      "tabsSkipped": "Attaches ignorées sur les contours trop courts pour les contenir.",
+      "orderNotRefined": "Ordre des parcours non entièrement optimisé : {count} parcours dépassent la limite de l'optimiseur ({max})."
     },
     "parser": {
       "invalidDecimal": "Coordonnée décimale invalide : {value}",
@@ -1212,13 +1383,13 @@
         "metric": "Métrique",
         "inch": "Pouces",
         "unknownFmat": "Ligne {line} : FMAT {code} inconnu",
-        "invalidTool": "Ligne {line} : Syntaxe d'outil invalide {text} »",
-        "invalidDiameter": "Ligne {line} : Diamètre invalide {value} »",
+        "invalidTool": "Ligne {line} : Syntaxe d'outil invalide {text}",
+        "invalidDiameter": "Ligne {line} : Diamètre invalide {value}",
         "toolUndefined": "Ligne {line} : Outil {tool} non défini",
         "m16Orphan": "Ligne {line} : M16 trouvé sans rainure ni outil actif.",
         "noToolSelected": "Ligne {line} : Commande de coordonnées sans outil sélectionné, ignorée.",
         "slotCoordinates": "Ligne {line} : Erreur d'analyse des coordonnées de rainure - {error}",
-        "malformedG85": "Ligne {line} : Commande de rainure G85 malformée : {text} »",
+        "malformedG85": "Ligne {line} : Commande de rainure G85 malformée : {text}",
         "slotNoTool": "Ligne {line} : Aucun outil sélectionné pour l'opération de rainurage.",
         "noTools": "Trous trouvés mais aucun outil défini"
       },
@@ -1277,6 +1448,104 @@
           "other": "{count} éléments 'use' trouvés. Le clonage de symboles n'est pas encore pris en charge."
         },
         "clipPaths": "Le SVG contient des masques ou des chemins d'écrêtage (clip paths) qui ne sont pas pris en charge."
+      },
+      "gcode": {
+        "noMotion": "Aucun mouvement trouvé : le fichier ne contient aucun déplacement de code G.",
+        "unknownG": "Codes G inconnus ignorés : {codes}",
+        "unknownM": "Codes M inconnus ignorés : {codes}",
+        "severalWcs": "Le programme utilise {count} décalages d'origine pièce (G54-G59.3) ; tous sont tracés depuis une seule origine.",
+        "blockDelete": {
+          "one": "1 ligne de saut de bloc (/) exécutée telle qu'écrite, ligne {line}",
+          "other": "{count} lignes de saut de bloc (/) exécutées telles qu'écrites, première à la ligne {line}"
+        },
+        "systemCommand": {
+          "one": "1 commande contrôleur ($) ignorée, ligne {line}",
+          "other": "{count} commandes contrôleur ($) ignorées, première à la ligne {line}"
+        },
+        "unsupportedSyntax": {
+          "one": "1 ligne avec paramètres ou expressions ignorée, ligne {line}",
+          "other": "{count} lignes avec paramètres ou expressions ignorées, première à la ligne {line}"
+        },
+        "probe": {
+          "one": "1 mouvement de palpage (G38) tracé jusqu'à sa cible, ligne {line} : le mouvement réel s'arrête au contact",
+          "other": "{count} mouvements de palpage (G38) tracés jusqu'à leurs cibles, premier à la ligne {line} : les mouvements réels s'arrêtent au contact"
+        },
+        "splineAsLine": {
+          "one": "1 spline (G5) tracée tout droit jusqu'à sa fin, ligne {line}",
+          "other": "{count} splines (G5) tracées tout droit jusqu'à leurs fins, première à la ligne {line}"
+        },
+        "cutterCompensation": {
+          "one": "Correction de rayon d'outil (G41/G42) à la ligne {line} : le parcours est tracé tel qu'écrit, sans décalage par le rayon de l'outil",
+          "other": "Correction de rayon d'outil (G41/G42) activée {count} fois, première à la ligne {line} : les parcours sont tracés tels qu'écrits, sans décalage par le rayon de l'outil"
+        },
+        "cycleApproximate": {
+          "one": "1 cycle d'alésage arrière ou de retrait manuel (G87/G88), ligne {line} : le trou est exact, le trajet de sortie est estimé",
+          "other": "{count} cycles d'alésage arrière ou de retrait manuel (G87/G88), premier à la ligne {line} : les trous sont exacts, les trajets de sortie sont estimés"
+        },
+        "cycleNoDepth": {
+          "one": "1 cycle fixe sans profondeur ignoré, ligne {line}",
+          "other": "{count} cycles fixes sans profondeur ignorés, premier à la ligne {line}"
+        },
+        "subprogram": {
+          "one": "1 appel de sous-programme (M98/M99) non suivi, ligne {line}",
+          "other": "{count} appels de sous-programme (M98/M99) non suivis, premier à la ligne {line}"
+        },
+        "offsetTable": {
+          "one": "1 écriture dans la table des correcteurs (G10) ignorée, ligne {line}",
+          "other": "{count} écritures dans la table des correcteurs (G10) ignorées, première à la ligne {line}"
+        },
+        "secondRotary": {
+          "one": "1 bloc mentionne un second axe rotatif, ignoré, ligne {line}",
+          "other": "{count} blocs mentionnent un second axe rotatif, ignorés, premier à la ligne {line}"
+        },
+        "machineMove": {
+          "one": "1 déplacement en coordonnées machine (G53, G28, G30), ligne {line} : son Z est tracé au point le plus haut du programme jusqu'à ce qu'un déplacement mentionne Z à nouveau",
+          "other": "{count} déplacements en coordonnées machine (G53, G28, G30), premier à la ligne {line} : Z est tracé au point le plus haut du programme jusqu'à ce qu'un déplacement le mentionne à nouveau"
+        },
+        "machineXY": {
+          "one": "1 déplacement en coordonnées machine en X ou Y, ligne {line} : sa position finale dépend des décalages machine",
+          "other": "{count} déplacements en coordonnées machine en X ou Y, premier à la ligne {line} : leurs positions finales dépendent des décalages machine"
+        },
+        "relativeAfterMachine": {
+          "one": "Un déplacement relatif (G91) suit un déplacement en coordonnées machine à la ligne {line} : les positions suivantes sont des estimations",
+          "other": "Des déplacements relatifs (G91) suivent des déplacements en coordonnées machine {count} fois, première à la ligne {line} : les positions suivantes sont des estimations"
+        },
+        "noMotionMode": {
+          "one": "Mots d'axe avant tout mot de déplacement à la ligne {line} : tracé en rapide",
+          "other": "Mots d'axe avant tout mot de déplacement, {count} blocs à partir de la ligne {line} : tracés en rapides"
+        },
+        "motionAfterCancel": {
+          "one": "1 bloc se déplace après G80 sans mot de mouvement, ligne {line} : une erreur sur les commandes LinuxCNC et Grbl",
+          "other": "{count} blocs se déplacent après G80 sans mot de mouvement, premier à la ligne {line} : une erreur sur les commandes LinuxCNC et Grbl"
+        },
+        "badArc": {
+          "one": "1 arc sans solution tracé en ligne droite, ligne {line}",
+          "other": "{count} arcs sans solution tracés en lignes droites, premier à la ligne {line}"
+        },
+        "arcRadiusMismatch": {
+          "one": "1 arc se termine à un rayon différent de son départ, ligne {line} : tracé en spirale",
+          "other": "{count} arcs se terminent à un rayon différent de leur départ, premier à la ligne {line} : tracés en spirales"
+        },
+        "arcCenterAbsolute": "Les centres d'arcs ne concordent qu'en mode absolu (G90.1), à partir de la ligne {line} : lus ainsi",
+        "arcCenterRelative": "Les centres d'arcs ne concordent qu'en mode relatif (G91.1), à partir de la ligne {line} : lus ainsi",
+        "recordIgnored": {
+          "one": "1 enregistrement EasyCAM n'a pas pu être lu, ligne {line} : son contenu est deviné à la place",
+          "other": "{count} enregistrements EasyCAM n'ont pas pu être lus, premier à la ligne {line} : leur contenu est deviné à la place"
+        },
+        "interpret": {
+          "spiralPass": {
+            "one": "1 passe descend tout en tournant : lue à sa profondeur la plus basse",
+            "other": "{count} passes descendent tout en tournant : lues à leurs profondeurs les plus basses"
+          },
+          "rotaryCuts": {
+            "one": "1 coupe fait tourner l'axe rotatif : conservée comme surface 3D, pas comme contour",
+            "other": "{count} coupes font tourner l'axe rotatif : conservées comme surfaces 3D, pas comme contours"
+          }
+        },
+        "toolByNote": {
+          "one": "Le programme ne change jamais d'outil, mais une note d'opération en mentionne un autre : tracé avec cet outil, changé manuellement (ligne {line})",
+          "other": "Le programme ne change jamais d'outil, mais {count} notes d'opération en mentionnent d'autres : chacune tracée avec son propre outil, changé manuellement (première à la ligne {line})"
+        }
       },
       "noParser": "Aucun analyseur enregistré pour {file}",
       "errors": "{errors}",
@@ -1426,7 +1695,16 @@
     "valueInUnit": "{label} en {unit}",
     "notAvailable": "Pas encore disponible",
     "lockedBy": "Défini par {setup}",
-    "incompatible": "{label} (incompatible)"
+    "incompatible": "{label} (incompatible)",
+    "source": {
+      "user": "Modifié",
+      "record": "Depuis le fichier",
+      "note": "Depuis les commentaires",
+      "guess": "Deviné",
+      "fit": "Ajusté",
+      "plan": "Du plan CAM",
+      "default": "Par défaut"
+    }
   },
   "validation": {
     "mustBeNumber": "{field} doit être un nombre",
@@ -1643,6 +1921,10 @@
       "label": "Perçage multi-outils",
       "help": "Attribue une stratégie, un outil et un numéro d'outil par ligne du tableau de perçage. Chaque taille de trou et de rainure dispose de sa propre ligne."
     },
+    "drillPointComp": {
+      "label": "Compensation de pointe",
+      "help": "Trous débouchants uniquement : perce plus profondément de la hauteur de la pointe du foret afin que le trou sorte sur la face opposée à pleine largeur. Utilise l'angle de pointe de l'outil, ou 118° s'il n'en a pas."
+    },
     "drillStepOver": {
       "label": "Recouvrement",
       "help": "Pourcentage du diamètre de l'outil à faire chevaucher sur chaque anneau de fraisage concentrique à l'intérieur des trous surdimensionnés."
@@ -1690,12 +1972,12 @@
       "help": "Vitesse de déplacement de l'outil pendant l'usinage (mm/min ou po/min)."
     },
     "finishStepover": {
-      "label": "Recouvrement de finition",
-      "help": "Pourcentage de recouvrement pour la passe de finition. Des valeurs plus faibles donnent un meilleur état de surface."
+      "help": "Pourcentage de recouvrement pour la passe de finition. Des valeurs plus faibles donnent un meilleur état de surface.",
+      "label": "Recouvrement de finition"
     },
     "finishingPass": {
-      "label": "Passe de finition",
-      "help": "Ajoute une passe finale légère à pleine profondeur avec un recouvrement réduit pour un fond de poche plus lisse."
+      "help": "Ajoute une passe finale légère à pleine profondeur avec un recouvrement réduit pour un fond de poche plus lisse.",
+      "label": "Passe de finition"
     },
     "fusionMode": {
       "label": "Mode fusion",
@@ -1713,9 +1995,17 @@
       "label": "Grille",
       "help": "Affiche ou masque la grille du canevas."
     },
+    "showToolpaths": {
+      "label": "Afficher les parcours d'outil",
+      "help": "Trace les mouvements du programme. Les options ci-dessous choisissent quels types afficher."
+    },
+    "stockWireframe": {
+      "label": "Fil de fer",
+      "help": "Trace les triangles du brut en lignes vertes non remplies, pour voir où le maillage les utilise."
+    },
     "indexDwell": {
-      "label": "Temporisation de stabilisation d'indexation",
-      "help": "Pause après chaque rotation d'indexation, avant que l'outil ne réattaque la matière, pour laisser se stabiliser un axe rotatif entraîné par courroie. Prend par défaut la valeur du post-processeur ; les axes à servomoteur ou réducteur n'en ont généralement pas besoin."
+      "help": "Pause après chaque rotation d'indexation, avant que l'outil ne réattaque la matière, pour laisser se stabiliser un axe rotatif entraîné par courroie. Prend par défaut la valeur du post-processeur ; les axes à servomoteur ou réducteur n'en ont généralement pas besoin.",
+      "label": "Temporisation de stabilisation d'indexation"
     },
     "rotaryAxisHeight": {
       "label": "Hauteur de l'axe rotatif",
@@ -1790,8 +2080,8 @@
       "help": "Nombre de passes de hachurage à effectuer. Chaque passe supplémentaire pivote par rapport à l'angle de base afin d'homogénéiser la couverture plutôt que de créer des stries dans une seule direction."
     },
     "colorPerPass": {
-      "label": "Couleur unique par passe d'isolation/d'évidement",
-      "help": "Attribue automatiquement une couleur différente à chaque passe d'usinage. Pratique pour les logiciels associant l'ordre des passes aux couleurs."
+      "help": "Attribue automatiquement une couleur différente à chaque passe d'usinage. Pratique pour les logiciels associant l'ordre des passes aux couleurs.",
+      "label": "Couleur unique par passe d'isolation/d'évidement"
     },
     "laserCutSide": {
       "label": "Côté de découpe",
@@ -1835,12 +2125,12 @@
       "help": "Largeur totale de cuivre à ablater autour des pistes, mesurée depuis le bord de la piste vers l'extérieur. Le nombre de passes laser est calculé automatiquement d'après cette valeur, la taille du spot et le pourcentage de recouvrement."
     },
     "laserLinesPerCm": {
-      "label": "Lignes par cm",
-      "help": "Nombre de passes laser par centimètre. Des valeurs plus élevées produisent une couverture plus dense."
+      "help": "Nombre de passes laser par centimètre. Des valeurs plus élevées produisent une couverture plus dense.",
+      "label": "Lignes par cm"
     },
     "laserLinesPerInch": {
-      "label": "Lignes par pouce",
-      "help": "Nombre de passes laser par pouce. Des valeurs plus élevées produisent une couverture plus dense."
+      "help": "Nombre de passes laser par pouce. Des valeurs plus élevées produisent une couverture plus dense.",
+      "label": "Lignes par pouce"
     },
     "language": {
       "label": "Langue"
@@ -1866,8 +2156,8 @@
       "help": "Émet les calques du dernier au premier. Nécessaire lorsque l'importateur traite le fichier de bas en haut, de sorte que la première passe voulue soit traitée en premier."
     },
     "laserSpacingMode": {
-      "label": "Mode d'espacement des passes",
       "help": "Choisissez la méthode de définition de l'espacement entre deux passes laser consécutives. Le recouvrement utilise un pourcentage de la taille du spot. Lignes/cm et LPI définissent directement la densité.",
+      "label": "Mode d'espacement des passes",
       "options": {
         "stepover": "% de recouvrement",
         "lpcm": "Lignes par cm",
@@ -1894,6 +2184,10 @@
       "label": "Incrément des numéros de ligne",
       "help": "Incrément entre deux numéros de ligne successifs (mots N). Un pas de 10 donne N10, N20, N30… laissant de l'espace pour insérer manuellement des blocs sur la machine."
     },
+    "arcResolution": {
+      "label": "Résolution des arcs",
+      "help": "Ce post-processeur ne gère pas les commandes d'arc, donc les arcs sont écrits en courts segments. Points par mm d'arc : 10 place un point tous les 0.1 mm. Plus élevé est plus lisse, plus bas réduit la taille des fichiers. Un cercle complet obtient toujours au moins 16 points."
+    },
     "laserStepOver": {
       "label": "Recouvrement",
       "help": "Pourcentage du diamètre du spot par lequel deux trajectoires adjacentes se chevauchent. Des valeurs plus faibles (plus de chevauchement) améliorent l'enlèvement de cuivre mais augmentent le temps de traitement. 50 % est une bonne valeur de départ ; baissez à 30 % en cas de traînées."
@@ -1913,8 +2207,8 @@
       "help": "Si coché, génère des trajectoires circulaires de fraisage pour les trous de perçage plus grands que l'outil. Si décoché, génère un perçage/débourrage simple au centre."
     },
     "mirrorGeometry": {
-      "label": "Miroir de la géométrie",
-      "help": "Inverse la géométrie du fichier. Pratique pour l'isolation de la face inférieure."
+      "help": "Inverse la géométrie du fichier. Pratique pour l'isolation de la face inférieure.",
+      "label": "Miroir de la géométrie"
     },
     "multiDepth": {
       "label": "Découpe multi-passes en Z",
@@ -2000,8 +2294,8 @@
       "help": "Vitesse à laquelle l'outil descend dans la matière (mm/min ou po/min). En général plus lente que l'avance d'usinage."
     },
     "pocketStrategy": {
-      "label": "Stratégie de poche",
       "help": "Façon dont l'intérieur de la poche est usiné. Décalages concentriques réduit vers l'intérieur par passes. Balayage balaie d'avant en arrière en lignes droites.",
+      "label": "Stratégie de poche",
       "options": {
         "offset": "Décalages concentriques",
         "raster": "Balayage"
@@ -2024,12 +2318,12 @@
       "help": "Vitesse d'avance (mm/min) pour les déplacements rapides G0 (trajets et déplacements au Z de sécurité)."
     },
     "rasterAngle": {
-      "label": "Angle de balayage",
-      "help": "Angle des lignes de balayage pour l'évidement de poche en va-et-vient. 0° est horizontal, 90° vertical, 45° diagonal."
+      "help": "Angle des lignes de balayage pour l'évidement de poche en va-et-vient. 0° est horizontal, 90° vertical, 45° diagonal.",
+      "label": "Angle de balayage"
     },
     "rasterBidirectional": {
-      "label": "Balayage bidirectionnel",
-      "help": "Si coché, l'outil coupe dans les deux sens. Si décoché, il se relève et revient après chaque ligne pour usiner uniquement en avalant."
+      "help": "Si coché, l'outil coupe dans les deux sens. Si décoché, il se relève et revient après chaque ligne pour usiner uniquement en avalant.",
+      "label": "Balayage bidirectionnel"
     },
     "optimizeToolpath": {
       "label": "Optimiser les parcours d'outil",
@@ -2160,8 +2454,8 @@
       "help": "Hauteur de dégagement entre les trous. Doit dégager la carte tout en réduisant le temps de parcours."
     },
     "rolandModel": {
-      "label": "Modèle de machine",
       "help": "Sélectionnez votre machine Roland. Ses pas par mm, limites d'avance, contrôle de broche et séquences de début et fin proviennent de la table des modèles ; une machine absente de la table nécessite une configuration personnalisée avec son propre modèle.",
+      "label": "Modèle de machine",
       "options": {
         "custom": "Machine personnalisée"
       },
@@ -2175,8 +2469,8 @@
       }
     },
     "rolandZMode": {
-      "label": "Mode de commande Z",
       "help": "Le mode 3D utilise la commande Z pour une interpolation XYZ simultanée (MDX-40A et supérieures). Le mode 2.5D utilise PU/PD qui ne prend en charge que la coupe XY à une profondeur fixe définie par !PZ.",
+      "label": "Mode de commande Z",
       "options": {
         "3d": "3D - Z x,y,z (XYZ simultané)",
         "2.5d": "2.5D - PU/PD (outil levé/baissé uniquement)"
@@ -2305,12 +2599,13 @@
       "help": "Matière laissée en surface par l'ébauche pour la passe de finition. 0,3 mm est une bonne valeur. Trop peu laisse apparaître les marques d'ébauche, trop fait peiner l'outil de finition."
     },
     "rotaryRoute": {
-      "label": "Routage du 4e axe",
       "help": "Façon dont le 4e axe est transmis à la machine. Mot rotatif envoie des degrés sur A ou B et supprime Y (la FAO gère l'enroulement), ou en millimètres d'arc pour un rotatif étalonné en unités linéaires. Remplacement d'axe conserve Y portant des millimètres d'arc au rayon de référence, pour un axe rotatif relié au pilote Y avec étalonnage en pas/mm. Seuls les routages déclarés par votre post-processeur sont proposés.",
+      "label": "Routage du 4e axe",
       "options": {
         "a-word": "Mot rotatif (A/B en degrés)",
         "a-linear": "Mot rotatif (A/B en mm d'arc)",
-        "wrapped-linear": "Remplacement d'axe (Y porte la longueur d'arc)"
+        "wrapped-linear": "Remplacement d'axe (Y porte la longueur d'arc)",
+        "off": "Tracé à plat (déroulé)"
       }
     },
     "rotaryStockShape": {
@@ -2352,40 +2647,40 @@
       "help": "Hauteur de sécurité maximale pour les déplacements rapides et changements d'outil (G0). Doit dégager toutes les brides et fixations."
     },
     "spindleDwell": {
-      "label": "Attente de broche",
-      "help": "Temps d'attente en secondes. Indispensable pour les broches à forte inertie qui nécessitent du temps pour atteindre leur vitesse."
+      "help": "Temps d'attente en secondes. Indispensable pour les broches à forte inertie qui nécessitent du temps pour atteindre leur vitesse.",
+      "label": "Attente de broche"
     },
     "spindleSpeed": {
       "label": "Vitesse de broche",
       "help": "Vitesse de rotation de la broche (tr/min). Vitesse plus élevée pour les petits outils."
     },
     "spotDepth": {
-      "label": "Profondeur de pointage",
-      "help": "Profondeur du trou pilote de pointage."
+      "help": "Profondeur du trou pilote de pointage.",
+      "label": "Profondeur de pointage"
     },
     "spotDrill": {
-      "label": "Pointage",
-      "help": "Usiner un trou pilote peu profond à chaque emplacement avant la passe de perçage principale. Améliore la précision sur les surfaces courbes ou irrégulières."
+      "help": "Usiner un trou pilote peu profond à chaque emplacement avant la passe de perçage principale. Améliore la précision sur les surfaces courbes ou irrégulières.",
+      "label": "Pointage"
     },
     "stencilAddRegHoles": {
-      "label": "Trous d'alignement",
-      "help": "Génère 4 trous d'alignement circulaires hors des limites de la carte pour maintenir le pochoir lors de l'application manuelle."
+      "help": "Génère 4 trous d'alignement circulaires hors des limites de la carte pour maintenir le pochoir lors de l'application manuelle.",
+      "label": "Trous d'alignement"
     },
     "stencilExcludeDrillPads": {
-      "label": "Exclure les pastilles traversantes",
-      "help": "Supprime automatiquement les ouvertures de pochoir situées directement au-dessus des trous traversants pour éviter que la pâte à braser ne tombe dedans."
+      "help": "Supprime automatiquement les ouvertures de pochoir situées directement au-dessus des trous traversants pour éviter que la pâte à braser ne tombe dedans.",
+      "label": "Exclure les pastilles traversantes"
     },
     "stencilExportPadding": {
-      "label": "Marge de bordure d'exportation",
-      "help": "Marge physique (en mm) ajoutée autour de la géométrie du pochoir dans le SVG exporté. Donne du jeu pour l'alignement sur les traceurs de découpe vinyle et laser."
+      "help": "Marge physique (en mm) ajoutée autour de la géométrie du pochoir dans le SVG exporté. Donne du jeu pour l'alignement sur les traceurs de découpe vinyle et laser.",
+      "label": "Marge de bordure d'exportation"
     },
     "stencilIgnoreRegions": {
-      "label": "Ignorer les régions",
-      "help": "Si coché, ignore les grands plans de cuivre et les pistes, en générant uniquement des ouvertures pour les vraies pastilles de composants (flashs)."
+      "help": "Si coché, ignore les grands plans de cuivre et les pistes, en générant uniquement des ouvertures pour les vraies pastilles de composants (flashs).",
+      "label": "Ignorer les régions"
     },
     "stencilOffset": {
-      "label": "Décalage d'ouverture",
-      "help": "Réduit (négatif) ou agrandit (positif) les ouvertures de pochoir. -0.05mm est une valeur par défaut courante pour éviter les ponts de soudure."
+      "help": "Réduit (négatif) ou agrandit (positif) les ouvertures de pochoir. -0.05mm est une valeur par défaut courante pour éviter les ponts de soudure.",
+      "label": "Décalage d'ouverture"
     },
     "stencilMachine": {
       "label": "Sortie pochoir",
@@ -2400,12 +2695,12 @@
       "help": "Arrondit chaque coin d'ouverture pour qu'une lame traînante ou un traceur vinyle puisse le suivre. Un rayon inférieur à la compensation de coupe ressortira carré, car une fraise ronde ne peut pas usiner un coin plus serré qu'elle-même."
     },
     "stencilRegDiameter": {
-      "label": "Diamètre des trous d'alignement",
-      "help": "Diamètre physique des broches/goupilles d'alignement que vous prévoyez d'utiliser."
+      "help": "Diamètre physique des broches/goupilles d'alignement que vous prévoyez d'utiliser.",
+      "label": "Diamètre des trous d'alignement"
     },
     "stencilRegMargin": {
-      "label": "Marge d'alignement",
-      "help": "Distance à laquelle placer les trous d'alignement hors des limites calculées de la carte."
+      "help": "Distance à laquelle placer les trous d'alignement hors des limites calculées de la carte.",
+      "label": "Marge d'alignement"
     },
     "stepOver": {
       "label": "Recouvrement",
@@ -2432,8 +2727,8 @@
       "help": "Diamètre de coupe de l'outil - le cercle le plus large qu'il usine. Pour l'isolation du cuivre et la gravure, il est initialisé avec la largeur effective du V-bit à la profondeur voulue, car c'est ce que le décalage doit utiliser."
     },
     "toolLengthCompMode": {
-      "label": "Décalage de longueur d'outil",
       "help": "Origine de la longueur en Z du nouvel outil pour le contrôleur après un changement. Table d'outils du contrôleur suppose que chaque outil a été mesuré dans la table des décalages. H depuis T : le contrôle prend le registre de décalage d'après le mot T. Mesuré au changement signifie qu'une macro palpe l'outil et gère Z, aucun G43 n'est donc émis. Aucun n'émet rien et vous refaites vous-même le zéro Z sur la nouvelle fraise.",
+      "label": "Décalage de longueur d'outil",
       "options": {
         "none": "Aucun",
         "table": "Table d'outils du contrôleur (G43 Hn)",
@@ -2477,16 +2772,16 @@
       "help": "Ignore les branches médianes dont le dégagement varie de moins que cette valeur. 0 le désactive."
     },
     "vcarveMaxDepth": {
-      "label": "Profondeur max de sculpture",
-      "help": "Profondeur maximale des passes V-carve. Réglez à 0 pour une profondeur naturelle sans contrainte (pas de fond plat). Réglez > 0 pour plafonner la profondeur et générer des boucles de fond plat dans les zones larges."
+      "help": "Profondeur maximale des passes V-carve. Réglez à 0 pour une profondeur naturelle sans contrainte (pas de fond plat). Réglez > 0 pour plafonner la profondeur et générer des boucles de fond plat dans les zones larges.",
+      "label": "Profondeur max de sculpture"
     },
     "vcarveMinChainLength": {
       "label": "Longueur min de trajectoire",
       "help": "Supprime les chaînes de sculpture plus courtes que cette valeur. Élimine les impuretés laissées par les contours bruités."
     },
     "vcarveStartDepth": {
-      "label": "Profondeur de départ",
-      "help": "Décalage de profondeur de départ. À utiliser pour graver sous le fond d'une poche existante."
+      "help": "Décalage de profondeur de départ. À utiliser pour graver sous le fond d'une poche existante.",
+      "label": "Profondeur de départ"
     },
     "verboseDebug": {
       "label": "Débogage verbeux",
@@ -2501,6 +2796,18 @@
       "options": {
         "atc": "Automatique (ATC)",
         "manual": "Manuel (MTC)"
+      }
+    },
+    "synthetosWorkOffset": {
+      "label": "Décalage d'origine pièce",
+      "help": "Le système de coordonnées pièce sélectionné par le programme avant le bloc de démarrage. Les machines Bantam Tools réservent G54 : utilisez G55.",
+      "options": {
+        "G54": "G54",
+        "G55": "G55",
+        "G56": "G56",
+        "G57": "G57",
+        "G58": "G58",
+        "G59": "G59"
       }
     },
     "fanucProgramNumber": {
@@ -2541,11 +2848,11 @@
     "winpcAuxOutput": {
       "label": "Aspiration / Sortie auxiliaire",
       "options": {
-        "none": "Non câblé",
         "70": "Sortie 100 (M70 / M-70)",
         "71": "Sortie 101 (M71 / M-71)",
         "72": "Sortie 102 (M72 / M-72)",
-        "73": "Sortie 103 (M73 / M-73)"
+        "73": "Sortie 103 (M73 / M-73)",
+        "none": "Non câblé"
       }
     },
     "patternType": {
@@ -2595,6 +2902,112 @@
         "vertical": "Vertical",
         "both": "Deux axes"
       }
+    },
+    "rapids": {
+      "label": "Rapides (G0)"
+    },
+    "feeds": {
+      "label": "Avances (G1)"
+    },
+    "plunges": {
+      "label": "Plongées (G1 vers le bas en Z)"
+    },
+    "arcsCw": {
+      "label": "Arcs sens horaire (G2)"
+    },
+    "arcsCcw": {
+      "label": "Arcs sens antihoraire (G3)"
+    },
+    "cycles": {
+      "label": "Cycles fixes (G73-G89)"
+    },
+    "machineMoves": {
+      "label": "Repère machine (G53, G28, G30)"
+    },
+    "maxFeed": {
+      "label": "Avance max.",
+      "help": "La vitesse maximale de la machine en avance : aucun G1, G2 ou G3 ne va plus vite, quel que soit son mot F."
+    },
+    "acceleration": {
+      "label": "Accélération",
+      "help": "Rapidité avec laquelle la machine change de vitesse, comme $120-$122 de Grbl. 0 exécute chaque mouvement à sa pleine vitesse d'avance d'un bout à l'autre."
+    },
+    "junctionDeviation": {
+      "label": "Déviation de jonction (Junction Deviation)",
+      "help": "Tolérance d'arrondi des angles à vitesse élevée, comme $11 de Grbl : une valeur plus faible ralentit davantage les coins."
+    },
+    "lookahead": {
+      "label": "Anticipation (Look-ahead)",
+      "help": "Blocs planifiés à l'avance par le contrôleur. 0 planifie tout le programme."
+    },
+    "dwellUnit": {
+      "label": "Unité de temporisation P",
+      "help": "Ce que compte le mot P d'une temporisation. La plupart des contrôleurs lisent des secondes ; Fanuc et ses dérivés lisent des millisecondes. Tant que vous ne le modifiez pas, un programme issu d'EasyCAM5000 indique pour quelle unité il a été écrit.",
+      "options": {
+        "s": "Secondes",
+        "ms": "Millisecondes (Fanuc)"
+      }
+    },
+    "rotaryAxisZ": {
+      "label": "Position Z de l'axe",
+      "help": "Position de l'axe de rotation sur le Z du programme : 0 lorsque Z est mesuré depuis l'axe, moins le rayon du brut lorsqu'il est mesuré depuis le dessus du brut."
+    },
+    "rotaryAxisOffset": {
+      "label": "Décalage de l'axe",
+      "help": "Position de l'axe de rotation en travers : son Y pour un axe A, son X pour un axe B."
+    },
+    "stockMinX": {
+      "label": "-X",
+      "help": "Brut au-delà des coupes vers -X, en mm. Négatif le rogne à l'intérieur des coupes."
+    },
+    "stockMaxX": {
+      "label": "+X",
+      "help": "Brut au-delà des coupes vers +X, en mm. Négatif le rogne à l'intérieur des coupes."
+    },
+    "stockMinY": {
+      "label": "-Y",
+      "help": "Brut au-delà des coupes vers -Y, en mm. Négatif le rogne à l'intérieur des coupes."
+    },
+    "stockMaxY": {
+      "label": "+Y",
+      "help": "Brut au-delà des coupes vers +Y, en mm. Négatif le rogne à l'intérieur des coupes."
+    },
+    "stockMinZ": {
+      "label": "-Z",
+      "help": "Brut sous la coupe la plus profonde, en mm. Négatif remonte le fond dans les coupes afin qu'elles débouchent."
+    },
+    "stockMaxZ": {
+      "label": "Z",
+      "help": "Brut au-dessus du sommet des coupes, en mm : au-dessus de Z0 lorsqu'elles descendent dessous. Négatif abaisse le dessus dans les coupes."
+    },
+    "stockMode": {
+      "label": "Afficher le brut comme",
+      "help": "Désactivé ignore l'enlèvement de matière. Translucide montre les coupes à l'intérieur du brut.",
+      "options": {
+        "off": "Désactivé",
+        "ghost": "Translucide",
+        "solid": "Solide"
+      }
+    },
+    "stockMaterial": {
+      "label": "Matériau du brut",
+      "help": "Aspect du brut. Auto choisit PCB pour un programme écrit par EasyTrace5000. Sur un PCB, une coupe plus profonde que les 35 µm de cuivre révèle le FR-4 dessous, faisant ressortir tout cuivre restant là où il ne devrait pas.",
+      "options": {
+        "auto": "Automatique",
+        "plain": "Uni",
+        "pcb": "PCB (cuivre sur FR-4)",
+        "wood": "Bois",
+        "aluminium": "Aluminium"
+      }
+    },
+    "stockDetail": {
+      "label": "Détail du brut",
+      "help": "Un brut plus fin montre de plus petits détails, et demande plus de mémoire et de temps. Élevé convient à l'isolation de PCB et peut utiliser environ 400 Mo.",
+      "options": {
+        "low": "Faible",
+        "medium": "Moyen",
+        "high": "Élevé"
+      }
     }
   },
   "units": {
@@ -2604,9 +3017,12 @@
     "DPI": "DPI",
     "lines/cm": "lignes/cm",
     "lines/inch": "lignes/pouce",
+    "points/mm": "points/mm",
     "mm": "mm",
     "mm/min": "mm/min",
     "mm/s": "mm/s",
+    "mm/s²": "mm/s²",
+    "blocks": "blocs",
     "RPM": "tr/min",
     "s": "s",
     "steps/mm": "pas/mm",
@@ -2623,7 +3039,9 @@
     "shift": "Maj",
     "delete": "Suppr",
     "escape": "Échap",
-    "home": "Début"
+    "home": "Début",
+    "space": "Espace",
+    "end": "Fin"
   },
   "tools": {
     "names": {
@@ -2636,8 +3054,17 @@
       "taperedBall": "Fraise conique hémisphérique {tipDiameter:mm} ({halfAngle:°}/côté)",
       "withHolder": "{name} + porte-outil {holderDiameter:mm}"
     },
+    "types": {
+      "flat": "Fraise plate",
+      "ball": "Fraise hémisphérique",
+      "bull": "Fraise torique",
+      "corn": "Fraise denture maïs (Corn Teeth)",
+      "drill": "Foret",
+      "vbit": "Fraise en V (V-Bit)",
+      "taperedBall": "Fraise conique hémisphérique"
+    },
     "validation": {
-      "notLibrary": "Ce fichier n'est pas une bibliothèque d'outils : aucune liste tools »",
+      "notLibrary": "Ce fichier n'est pas une bibliothèque d'outils : aucune liste tools",
       "missingId": "id manquant",
       "duplicateId": "id déjà utilisé par un autre outil",
       "unknownType": "Type inconnu {type} ({types} attendu)",
@@ -2654,7 +3081,7 @@
       "missingCutting": "cutting est manquant",
       "operations": "operations doit être une liste",
       "toolNumber": "toolNumber doit être un entier positif",
-      "toolNumberTaken": "toolNumber {number} est déjà utilisé par {id} »"
+      "toolNumberTaken": "toolNumber {number} est déjà utilisé par {id}"
     }
   },
   "devices": {
@@ -2698,57 +3125,6 @@
     "rotary-pawn": "Relief rotatif - Viking par Printical (mod)"
   },
   "output": {
-    "gcode": {
-      "comments": {
-        "header": "G-code généré par {app}",
-        "date": "Date : {date}",
-        "processor": "Processeur : {processor}",
-        "processorCustom": "Processeur : {processor} (fichier personnalisé)",
-        "separator": "---",
-        "operationCount": "Opérations : {count}",
-        "operationEntry": "- {type} : {file}",
-        "initialTool": "Outil initial : {name}",
-        "toolChange": "Changement d'outil : {name}",
-        "toolDiameter": "Diamètre : {diameter:mm}",
-        "toolChangePause": "Pause changement d'outil - appuyez sur départ cycle",
-        "toolLengthComp": "Compensation de longueur d'outil",
-        "toolLengthCancel": "Annulation du décalage de longueur d'outil",
-        "retractSafeZ": "Dégagement au Z de sécurité",
-        "parkClearance": "Stationnement en position de dégagement",
-        "spindleStart": "Démarrage de la broche",
-        "spindleStop": "Arrêt de la broche",
-        "spindleDwell": "Attente de la broche",
-        "coolantFlood": "Arrosage activé",
-        "coolantMist": "Micro-lubrification activée",
-        "coolantOff": "Arrosage désactivé",
-        "vacuumOn": "Aspiration activée",
-        "vacuumOff": "Aspiration désactivée",
-        "inverseTimeOn": "Mode avance en temps inverse",
-        "inverseTimeOff": "Mode avance par minute",
-        "makera": {
-          "autoToolChange": "Changement d'outil automatique",
-          "mtcClearance": "Déplacement vers le dégagement de changement d'outil",
-          "mtcRelease": "En pause. Appuyez sur Play pour ouvrir la pince.",
-          "mtcInsert": "En pause. Insérez l'outil et appuyez sur Play pour fermer.",
-          "mtcCalibState": "Définition de l'état mémoire pour l'étalonnage",
-          "mtcCalibRun": "Exécution de l'étalonnage de longueur d'outil"
-        },
-        "fanuc": {
-          "rotaryUnwind": "Origine axe rotatif",
-          "rotaryZero": "Zéro axe rotatif sur place"
-        },
-        "winpcnc": {
-          "zConvention": "Convention Z : Z+ vers le haut, Z négatif dans le brut"
-        },
-        "rotaryIndexed": "4th axis (indexed 3+1): {word} in absolute degrees - face positions [{faces}]",
-        "rotaryIndexedZero": "Z zero: ROTARY CENTERLINE - Z is the tool-tip radius from the axis; touch off a face top and lower Z0 by the apothem (face top at Z{apothem}). Y zero: ROTARY CENTERLINE",
-        "rotaryUnitsArc": "mm d'arc",
-        "rotaryUnitsDegrees": "degrés",
-        "rotaryWrapped": "4e axe : {word} en {units}, cumulé (sans réenroulement)",
-        "rotaryWrappedZero": "Zéro Z : LIGNE CENTRALE ROTATIVE - Z est le rayon d'outil ; surface du brut à Z{radius}",
-        "rotaryAbsoluteZero": "Zéro Z : Z0 MACHINE (absolu) - ligne centrale de rotation à Z{height}"
-      }
-    },
     "svg": {
       "header": "Export SVG {app}",
       "date": "Date : {date}",
@@ -2787,6 +3163,7 @@
       "added": "{file} : {items} ajouté(s).",
       "item": "{kind} {name}",
       "itemReplacing": "{kind} {name} (remplaçant {previous})",
+      "itemReplaced": "{kind} {name} (mis à jour)",
       "refused": "{file} n'a pas été ajouté :",
       "importFailed": "Impossible de vérifier les fichiers personnalisés : {error}",
       "where": {
@@ -2825,6 +3202,7 @@
       "registerFailed": "Impossible de mettre le fichier en service : {error}",
       "checkFailed": "Impossible de vérifier le fichier : {error}",
       "noTools": "Aucun outil de la bibliothèque n'a passé les vérifications.",
+      "notInApp": "Les fichiers {kind} ne sont pas utilisés dans cette application.",
       "tools": "Ce n'est pas une bibliothèque d'outils lue par cette application : {reason}",
       "const": "{path} doit être {expected}.",
       "enum": "{path} doit être l'un des éléments suivants : {expected}.",
@@ -2979,6 +3357,3541 @@
           "subtitle": "Charger des fichiers de conception vectoriels ou de maillage",
           "dropIntro": "Déposez votre fichier de conception ci-dessous pour commencer :",
           "hint": "Remarque : Vous pouvez également glisser des fichiers directement sur le canevas. Ouvrez <strong>Configuration du brut</strong> dans la barre latérale droite pour définir les dimensions de votre matériau."
+        }
+      }
+    },
+    "easyview5000": {
+      "app": {
+        "title": "{app} - Visualiseur et simulateur de code G",
+        "toolbar": {
+          "title": "{app} - Visualiseur de code G",
+          "openFiles": "Ouvrir du code G…"
+        },
+        "sidebars": {
+          "left": "Programme"
+        },
+        "skipToCanvas": "Aller à la vue 3D"
+      },
+      "status": {
+        "ready": "Prêt - Ouvrez un code G pour commencer",
+        "logHintViz": "Activez ou désactivez les types de mouvements et les messages de débogage verbeux dans le panneau Visualisation."
+      },
+      "modals": {
+        "welcome": {
+          "tagline": "Un visualiseur et simulateur de code G, directement dans votre navigateur.",
+          "sibling": "Également dans la suite EasyCAM5000 : <trace/>, pour la fabrication de PCB, et <shape/>, pour le fraisage CNC général.",
+          "intro": "Rejoue un programme mouvement par mouvement : chaque rapide, avance, arc et cycle fixe tel que la machine l'exécute, de la position de départ à la dernière ligne, avec le brut usiné par chaque outil.",
+          "program": "Programme de code G",
+          "programAria": "Ouvrir des fichiers de code G. Cliquez ou déposez des fichiers ici.",
+          "paste": "Ou collez le code G ici",
+          "pasteAria": "Collez du code G ici pour l'ouvrir"
+        },
+        "help": {
+          "title": "Visualiseur et raccourcis clavier",
+          "a11y": {
+            "tree": "<strong>Programme :</strong> Barre latérale gauche (fichiers et lignes du programme)"
+          }
+        }
+      },
+      "panels": {
+        "stock": {
+          "fit": "Ajuster au programme",
+          "fitTip": "Dimensionner le brut autour des coupes et de l'outil le plus large."
+        }
+      },
+      "params": {
+        "rotaryRoute": {
+          "help": "Comment ce programme pilote le 4e axe : un mot A ou B en degrés ou en millimètres d'arc, ou Y portant la longueur d'arc pour un axe rotatif câblé sur le pilote Y. Tracé à plat (déroulé) affiche les mouvements à plat, tels que le fichier les fournit."
+        },
+        "rotaryAxis": {
+          "help": "Autour de quel axe machine la pièce tourne : X pour un mot A, Y pour un mot B."
+        },
+        "rotaryBlankDiameter": {
+          "help": "Diamètre extérieur du brut autour de l'axe rotatif. Laissez vide pour l'ajuster à la coupe la plus large du programme."
+        }
+      }
+    }
+  },
+  "_tracking": {
+    "tree": {
+      "app": {
+        "toolbar": {
+          "closeProgram": 0,
+          "pasteProgram": 0
+        },
+        "canvas": {
+          "empty": {
+            "title": 0,
+            "text": 0,
+            "open": 0,
+            "paste": 0
+          }
+        },
+        "playback": {
+          "label": 0,
+          "start": 0,
+          "startTip": 0,
+          "back": 0,
+          "backTip": 0,
+          "play": 0,
+          "playTip": 0,
+          "pause": 0,
+          "pauseTip": 0,
+          "stop": 0,
+          "stopTip": 0,
+          "forward": 0,
+          "forwardTip": 0,
+          "end": 0,
+          "endTip": 0,
+          "scrubber": 0,
+          "speed": 0,
+          "speedValue": 0,
+          "time": 0,
+          "readout": {
+            "label": 0,
+            "line": 0,
+            "speed": 0,
+            "speedTip": 0
+          }
+        }
+      },
+      "status": {
+        "programIdle": 0,
+        "moveCount": 0
+      },
+      "progress": {
+        "unpackingArchive": 0
+      },
+      "panels": {
+        "stock": {
+          "defaultMargins": 0,
+          "defaultMarginsTip": 0
+        },
+        "render": {
+          "title": 0
+        },
+        "program": {
+          "title": 0,
+          "none": 0,
+          "files": 0,
+          "editTools": 0,
+          "distance": 0,
+          "file": 0,
+          "lines": 0,
+          "moves": 0,
+          "tools": 0,
+          "time": 0,
+          "units": 0,
+          "rotary": 0,
+          "warnings": 0,
+          "values": {
+            "range": 0,
+            "distance": 0,
+            "toolDiameter": 0,
+            "toolUnnamed": 0,
+            "none": 0,
+            "mm": 0,
+            "inch": 0,
+            "timeUnfed": 0,
+            "warnings": 0
+          }
+        },
+        "commands": {
+          "title": 0,
+          "label": 0,
+          "follow": 0,
+          "goTo": 0,
+          "goToLabel": 0,
+          "page": 0,
+          "pagePrev": 0,
+          "pageNext": 0,
+          "empty": 0,
+          "pastedName": 0
+        }
+      },
+      "modals": {
+        "help": {
+          "workflow": {
+            "openProgram": {
+              "title": 0,
+              "text": 0
+            },
+            "playProgram": {
+              "title": 0,
+              "text": 0
+            },
+            "inspectProgram": {
+              "title": 0,
+              "text": 0
+            },
+            "stockProgram": {
+              "title": 0,
+              "text": 0
+            }
+          },
+          "shortcuts": {
+            "operationTypes": 0,
+            "playback": 0,
+            "togglePlay": 0,
+            "stop": 0,
+            "step": 0,
+            "ends": 0,
+            "toEnd": 0,
+            "orbitKeys": 0,
+            "listKeys": 0,
+            "openFiles": 0,
+            "pauseOrDeselect": 0,
+            "verbose": 0
+          },
+          "a11y": {
+            "playback": 0
+          },
+          "tips": {
+            "records": 0,
+            "findText": 0
+          }
+        },
+        "exporter": {
+          "releasesPartLast": 0
+        },
+        "toolDetails": {
+          "title": 0,
+          "subtitle": 0,
+          "notice": 0,
+          "columns": {
+            "number": 0,
+            "type": 0,
+            "diameter": 0,
+            "cornerRadius": 0,
+            "tipDiameter": 0,
+            "angle": 0,
+            "angleTip": 0,
+            "effectiveDiameter": 0,
+            "cuttingLength": 0,
+            "flutes": 0,
+            "shankDiameter": 0,
+            "totalLength": 0,
+            "holderDiameter": 0,
+            "holderStickout": 0,
+            "source": 0
+          },
+          "cellAria": 0,
+          "unnamed": 0
+        },
+        "zip": {
+          "notArchive": 0,
+          "unsupportedFormat": 0,
+          "unsupportedBrowser": 0,
+          "tooLarge": 0,
+          "damaged": 0,
+          "empty": 0,
+          "encrypted": 0,
+          "unsupportedMethod": 0
+        }
+      },
+      "messages": {
+        "drill": {
+          "pointDepth": 0
+        },
+        "export": {
+          "toolNumberLimit": 0,
+          "toolTableLimit": 0,
+          "rotaryTravel": 0,
+          "rotaryNotContinuous": 0
+        },
+        "view": {
+          "contextFailed": 0
+        },
+        "files": {
+          "programLoaded": 0,
+          "programListed": 0,
+          "programClosed": 0,
+          "pasteRefused": 0,
+          "pasteEmpty": 0
+        },
+        "stock": {
+          "removalFailed": 0,
+          "carverStalls": 0
+        },
+        "toolpaths": {
+          "orderNotRefined": 0
+        },
+        "parser": {
+          "gcode": {
+            "noMotion": 0,
+            "unknownG": 0,
+            "unknownM": 0,
+            "severalWcs": 0,
+            "blockDelete": 0,
+            "systemCommand": 0,
+            "unsupportedSyntax": 0,
+            "probe": 0,
+            "splineAsLine": 0,
+            "cutterCompensation": 0,
+            "cycleApproximate": 0,
+            "cycleNoDepth": 0,
+            "subprogram": 0,
+            "offsetTable": 0,
+            "secondRotary": 0,
+            "machineMove": 0,
+            "machineXY": 0,
+            "relativeAfterMachine": 0,
+            "noMotionMode": 0,
+            "motionAfterCancel": 0,
+            "badArc": 0,
+            "arcRadiusMismatch": 0,
+            "arcCenterAbsolute": 0,
+            "arcCenterRelative": 0,
+            "recordIgnored": 0,
+            "interpret": {
+              "spiralPass": 0,
+              "rotaryCuts": 0
+            },
+            "toolByNote": 0
+          }
+        }
+      },
+      "form": {
+        "source": {
+          "user": 0,
+          "record": 0,
+          "note": 0,
+          "guess": 0,
+          "fit": 0,
+          "plan": 0,
+          "default": 0
+        }
+      },
+      "params": {
+        "drillPointComp": {
+          "label": 0,
+          "help": 0
+        },
+        "showToolpaths": {
+          "label": 0,
+          "help": 0
+        },
+        "stockWireframe": {
+          "label": 0,
+          "help": 0
+        },
+        "arcResolution": {
+          "label": 0,
+          "help": 0
+        },
+        "rotaryRoute": {
+          "options": {
+            "off": 0
+          }
+        },
+        "synthetosWorkOffset": {
+          "label": 0,
+          "help": 0,
+          "options": {
+            "G54": 0,
+            "G55": 0,
+            "G56": 0,
+            "G57": 0,
+            "G58": 0,
+            "G59": 0
+          }
+        },
+        "rapids": {
+          "label": 0
+        },
+        "feeds": {
+          "label": 0
+        },
+        "plunges": {
+          "label": 0
+        },
+        "arcsCw": {
+          "label": 0
+        },
+        "arcsCcw": {
+          "label": 0
+        },
+        "cycles": {
+          "label": 0
+        },
+        "machineMoves": {
+          "label": 0
+        },
+        "maxFeed": {
+          "label": 0,
+          "help": 0
+        },
+        "acceleration": {
+          "label": 0,
+          "help": 0
+        },
+        "junctionDeviation": {
+          "label": 0,
+          "help": 0
+        },
+        "lookahead": {
+          "label": 0,
+          "help": 0
+        },
+        "dwellUnit": {
+          "label": 0,
+          "help": 0,
+          "options": {
+            "s": 0,
+            "ms": 0
+          }
+        },
+        "rotaryAxisZ": {
+          "label": 0,
+          "help": 0
+        },
+        "rotaryAxisOffset": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMinX": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMaxX": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMinY": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMaxY": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMinZ": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMaxZ": {
+          "label": 0,
+          "help": 0
+        },
+        "stockMode": {
+          "label": 0,
+          "help": 0,
+          "options": {
+            "off": 0,
+            "ghost": 0,
+            "solid": 0
+          }
+        },
+        "stockMaterial": {
+          "label": 0,
+          "help": 0,
+          "options": {
+            "auto": 0,
+            "plain": 0,
+            "pcb": 0,
+            "wood": 0,
+            "aluminium": 0
+          }
+        },
+        "stockDetail": {
+          "label": 0,
+          "help": 0,
+          "options": {
+            "low": 0,
+            "medium": 0,
+            "high": 0
+          }
+        }
+      },
+      "units": {
+        "points/mm": 0,
+        "mm/s²": 0,
+        "blocks": 0
+      },
+      "keys": {
+        "space": 0,
+        "end": 0
+      },
+      "tools": {
+        "types": {
+          "flat": 0,
+          "ball": 0,
+          "bull": 0,
+          "corn": 0,
+          "drill": 0,
+          "vbit": 0,
+          "taperedBall": 0
+        }
+      },
+      "customFiles": {
+        "report": {
+          "itemReplaced": 0
+        },
+        "problems": {
+          "notInApp": 0
+        }
+      },
+      "apps": {
+        "easyview5000": {
+          "app": {
+            "title": 0,
+            "toolbar": {
+              "title": 0,
+              "openFiles": 0
+            },
+            "sidebars": {
+              "left": 0
+            },
+            "skipToCanvas": 0
+          },
+          "status": {
+            "ready": 0,
+            "logHintViz": 0
+          },
+          "modals": {
+            "welcome": {
+              "tagline": 0,
+              "sibling": 0,
+              "intro": 0,
+              "program": 0,
+              "programAria": 0,
+              "paste": 0,
+              "pasteAria": 0
+            },
+            "help": {
+              "title": 0,
+              "a11y": {
+                "tree": 0
+              }
+            }
+          },
+          "panels": {
+            "stock": {
+              "fit": 0,
+              "fitTip": 0
+            }
+          },
+          "params": {
+            "rotaryRoute": {
+              "help": 0
+            },
+            "rotaryAxis": {
+              "help": 0
+            },
+            "rotaryBlankDiameter": {
+              "help": 0
+            }
+          }
+        }
+      }
+    },
+    "src": {
+      "common": {
+        "ok": "8144a7aa",
+        "cancel": "128e4942",
+        "close": "2edd3dbc",
+        "delete": "1797bbd3",
+        "apply": "43b7494c",
+        "reset": "cd33b3f7",
+        "back": "68813673",
+        "done": "e67e96f8",
+        "load": "99c3d184",
+        "loading": "a29948b6",
+        "toggleVisibility": "eddadd70",
+        "mirrorX": "93c5bb78",
+        "mirrorY": "fdef3d92",
+        "hide": "ec743768",
+        "show": "141c3e61",
+        "lock": "98c84d1f",
+        "unlock": "536dd4a4",
+        "holesOfSize": "860e7682",
+        "slotsOfSize": "bea324bb",
+        "millimeters": "6b019ebd",
+        "micrometers": "91018106",
+        "meters": "8c140714"
+      },
+      "app": {
+        "skipToCanvas": "31815d40",
+        "viewportBar": {
+          "dismiss": "377caa68",
+          "message": "1d83b857"
+        },
+        "loading": {
+          "progress": "056f896d"
+        },
+        "toolbar": {
+          "actions": "af8b2c73",
+          "label": "80407296",
+          "closeProgram": "7d65ab40",
+          "pasteProgram": "de776aa4",
+          "openFiles": "59bf5cf0",
+          "exportManager": "1d900c51",
+          "exportCanvas": "e32ffcf0",
+          "undo": "cb570316",
+          "undoTip": "a690def9",
+          "redo": "cdcefaa0",
+          "redoTip": "9496a642",
+          "toggle3d": "218b9451",
+          "toggle3dTip": "00b1c484",
+          "fit": "3e98d225",
+          "fitTip": "5cae2cc0",
+          "zoomIn": "fe65501a",
+          "zoomInTip": "4471ce56",
+          "zoomOut": "62f71d33",
+          "zoomOutTip": "f9334e89",
+          "help": "278db37b",
+          "helpTip": "3d9bb781",
+          "theme": "c3aa5239",
+          "toggle3dLocked": "93bc7d09",
+          "undoAction": "bb846636",
+          "redoAction": "7edf9884"
+        },
+        "canvas": {
+          "label": "8532be44",
+          "view2d": "2835a2fa",
+          "view3d": "462cd1a5",
+          "empty": {
+            "title": "ab33f21d",
+            "text": "bbb6dc8d",
+            "open": "db226fb1",
+            "paste": "de776aa4"
+          }
+        },
+        "playback": {
+          "label": "40164a99",
+          "start": "f4f06641",
+          "startTip": "88b76d4f",
+          "back": "5fa9f6ce",
+          "backTip": "694cc97e",
+          "play": "561fbbea",
+          "playTip": "0f36a47f",
+          "pause": "a705444a",
+          "pauseTip": "77c4c21f",
+          "stop": "187709b0",
+          "stopTip": "22f1fc78",
+          "forward": "896a8342",
+          "forwardTip": "63a62443",
+          "end": "331c7080",
+          "endTip": "958f6417",
+          "scrubber": "1cdef5f9",
+          "speed": "93a78ea6",
+          "speedValue": "ba8f8894",
+          "time": "a9f61dc3",
+          "readout": {
+            "label": "e058513b",
+            "line": "67d20032",
+            "speed": "f5b2cfda",
+            "speedTip": "c4ac3142"
+          }
+        },
+        "sidebars": {
+          "right": "5b96fcd5"
+        },
+        "footer": {
+          "zoom": "0aebab35",
+          "versionTip": "d28004f4",
+          "versionAria": "d1d459cf",
+          "home": "6a50f42f",
+          "homeTip": "89470c0d",
+          "licenseTip": "5742b39a",
+          "licenseAria": "501868b8",
+          "doc": "ec5e4cbf",
+          "docTip": "202f57aa",
+          "docAria": "c6706877",
+          "help": "278db37b",
+          "helpAria": "a71259a0",
+          "issues": "0fa659b6",
+          "issuesTip": "c06fe189",
+          "issuesAria": "9b59c74b",
+          "repoTip": "ed9d9034",
+          "repoAria": "f63c042a",
+          "support": "59de8492",
+          "supportTip": "88cb2111",
+          "supportAria": "89d02ca1",
+          "developer": "e7bdaf27",
+          "developerAria": "3c29ae91"
+        }
+      },
+      "status": {
+        "ready": "10ab51c0",
+        "readyStats": "e49432d5",
+        "operationCount": "39639a78",
+        "primitiveCount": "132b6f48",
+        "withNotes": "94a773b4",
+        "working": "a1c2c4cb",
+        "initFailed": "e3767ea9",
+        "wasmFailed": "013f2abb",
+        "expandLog": "5ba9eaf5",
+        "toggleLog": "11d768d8",
+        "progress": "7e3aabbc",
+        "logHintViz": "12d5eedc",
+        "programIdle": "580f0791",
+        "moveCount": "4c6023a8"
+      },
+      "progress": {
+        "overlay": "4f0ceb96",
+        "overlayPercent": "66f1c8fc",
+        "generating": "ff1d7520",
+        "preview": "890ac2c4",
+        "toolpaths": "ad215e61",
+        "cancelling": "f5d4c756",
+        "loadingFile": "3d4e7f3a",
+        "exporting": "e090ffe9",
+        "exportingPaced": "b773155a",
+        "slicingModel": "93801604",
+        "medialSkeleton": "a819708f",
+        "drillHoles": "ca266510",
+        "jobs": "ff47bce6",
+        "offsetPass": "57a36dd9",
+        "offsetPassOf": "2a219f82",
+        "vcarveShapes": "27e67cbe",
+        "vcarveFloors": "a9d66652",
+        "slicingMesh": "0436e53a",
+        "compensating": "e62dd414",
+        "unpackingArchive": "9fcaa434",
+        "upsampling": "0dc7fce0",
+        "emitRoughing": "fd52da86",
+        "emitFinishing": "f7ec0f32",
+        "emitSpiral": "fc298cac",
+        "vcarveContours": "73a52761",
+        "vcarveMedial": "fbd9551b",
+        "vcarveChains": "adcfcaed"
+      },
+      "panels": {
+        "operations": {
+          "title": "37741a66",
+          "add": {
+            "isolation": "cf0c1e64",
+            "drill": "425bf33f",
+            "clearing": "920aee41",
+            "cutout": "88f650ec",
+            "stencil": "dde7d9d4"
+          },
+          "unsaved": "204f1e8f",
+          "deleteGeometry": "a7638475",
+          "empty": "4f8f2374",
+          "deleteAria": "737613f8",
+          "visibilityAria": "b4e1e362",
+          "nodes": {
+            "laserPaths": "a2eb1eeb",
+            "offsets": "a8b12577",
+            "pass": "056d407c",
+            "invalid": "a7205ee3"
+          },
+          "treeAria": "37741a66",
+          "invalidatedNote": "e79c6a2d",
+          "stageVisibilityAria": "a3058e6c",
+          "shapeCount": "1dbe0684",
+          "hideGenerated": "79156293",
+          "showGenerated": "9f39cff8",
+          "generatedVisibilityAria": "9e71039d"
+        },
+        "scene": {
+          "title": "6c0f7d10",
+          "add": "7c8cd57d",
+          "addTip": "7c041c8c",
+          "group": "25ba9f9f",
+          "ungroup": "c1c4b58d",
+          "lock": "f6da4d13",
+          "delete": "da465ab1",
+          "emptyTitle": "aa5d231d",
+          "emptyText": "3f64c232",
+          "meshName": "71f32317",
+          "lockedByParent": "c81c4269",
+          "containsLocked": "992ec779",
+          "treeAria": "262bc3d8",
+          "unnamedGroup": "982d17ab",
+          "rowAction": "89156add",
+          "deleteGroup": "86955180",
+          "deleteGroupAria": "8c675b6f",
+          "unnamedShape": "4e30037d",
+          "remove": "fb2360b0",
+          "removeAria": "9db66795",
+          "untitled": "a208c6fd",
+          "compoundShape": "e3583408",
+          "shapeName": "eb9a30a7",
+          "groupedShape": "5c602d1a",
+          "types": {
+            "path": "646fb77f",
+            "circle": "a417e94c",
+            "rectangle": "dea7871d",
+            "obround": "299427bb",
+            "arc": "41000188",
+            "elliptical_arc": "beb2f723",
+            "bezier": "9e73645c"
+          }
+        },
+        "placement": {
+          "title": "1f30d28f",
+          "notLoaded": "6c74858a",
+          "xOffset": "5d021de7",
+          "yOffset": "111211ea",
+          "rotation": "ba518750"
+        },
+        "stock": {
+          "title": "e6064c4f",
+          "originOffset": "e6655eb7",
+          "xOffset": "0f182dd0",
+          "yOffset": "dfb103dd",
+          "fit": "e5d5d20b",
+          "fitTip": "1a8785f4",
+          "defaultMargins": "6d2bd12e",
+          "defaultMarginsTip": "1fde912a"
+        },
+        "transform": {
+          "title": "be5fe2a9",
+          "alignBottomLeft": "322fd999",
+          "alignChuck": "fd60ad40",
+          "offset": "59d8045b",
+          "offsetOnAxis": "4a61f848",
+          "rotation": "33e988ce",
+          "scale": "1197d7ea",
+          "mirror": "9436a8db",
+          "size": "c19dc076",
+          "size3d": "1bb7b1d7"
+        },
+        "machine": {
+          "title": "dc8d481a"
+        },
+        "render": {
+          "title": "90d67280"
+        },
+        "inspector": {
+          "title": "46e8edae",
+          "empty": "19e901dd",
+          "noDesignTitle": "4a4657f8",
+          "noDesignText": "0aaf8170",
+          "noSelectionTitle": "62d8bbee",
+          "noSelectionText": "770dfc3d",
+          "mixedSelection": "8ca54d90",
+          "needsVector": "12c6508d",
+          "needsMesh": "5a5571c5",
+          "incompatibleTitle": "6952c31f",
+          "incompatibleText": "c7f769b0",
+          "operationTitle": "c22fce27",
+          "operationTypeAria": "c122387b"
+        },
+        "viz": {
+          "open": "649eaf79",
+          "title": "58c4e9bc",
+          "display": "becb6696",
+          "layers": "854c286a",
+          "advanced": "c5d6a4ba",
+          "log": "23a6f3fa",
+          "geometry": "063c0988",
+          "toolpaths": "42044346",
+          "generatedPaths": "b4d4c27d",
+          "toolPreviews": "d8b512fb"
+        },
+        "invalidation": {
+          "title": "a03a0a07",
+          "redo": "1d5aa0b2"
+        },
+        "warnings": {
+          "header": "6550688c"
+        },
+        "operation": {
+          "actions": {
+            "generate": "f7b42137",
+            "laserPaths": "319daf30",
+            "offsets": "b62c1d4b",
+            "preview": "188aeb07",
+            "toolpaths": "1b293162",
+            "exportManager": "f5db1891",
+            "withTools": "57c21854",
+            "comingSoon": "7cd4a0e6",
+            "regenerateOffsets": "b6c7976a",
+            "exportGcode": "54511893",
+            "generateArtifact": "d081d237"
+          },
+          "output": {
+            "title": "a43d46a5",
+            "summary": "ef465ac6",
+            "none": "428551e3",
+            "note": "722b178c"
+          },
+          "drillCard": {
+            "peck": "a3978ac5",
+            "mill": "ce972d92",
+            "skip": "9c960147",
+            "rows": "76c454cc",
+            "noSizes": "653ad13f",
+            "tools": "50668c84",
+            "noTools": "ec0fde6d",
+            "configureTip": "83fbd310",
+            "configureDisabledTip": "c9038680"
+          },
+          "noDrillOps": "e292083a",
+          "summary": {
+            "title": "fd33f90f",
+            "primitives": "3c31c9f4",
+            "types": {
+              "path": "755c813c",
+              "circle": "ad49ecde",
+              "rectangle": "98be34e8",
+              "obround": "04d7a518",
+              "arc": "83199ca4",
+              "elliptical_arc": "3a9f2118",
+              "bezier": "882352c8"
+            },
+            "holes": "c3510687",
+            "slots": "5afc8a73",
+            "rejected": "7aff72d4",
+            "roles": {
+              "drill_hole": "f2f57e02",
+              "drill_slot": "1c45eac2",
+              "drill_milling_path": "203433a0",
+              "unclassified": "40e35df2"
+            },
+            "features": "4d975fab",
+            "output": "6e99d1cb",
+            "apertures": "e218ed8e",
+            "skippedOverlapping": "f1c57273",
+            "paths": "c731af8d",
+            "achievedWidth": "86905109",
+            "clearingDepth": "6bf8dfcf",
+            "noPaths": "db38784b"
+          },
+          "exportSummary": {
+            "stencilTitle": "2971cf0a",
+            "laserTitle": "214e3e83",
+            "operation": "8c9b685e",
+            "strategy": "21c512ef",
+            "passes": "e7f50377",
+            "paths": "c5cdb10e",
+            "skippedPads": "83ca8a7d"
+          }
+        },
+        "program": {
+          "title": "c369fab4",
+          "none": "ab33f21d",
+          "files": "551f4cd7",
+          "editTools": "de9a0cde",
+          "distance": "23534063",
+          "file": "3060a25e",
+          "lines": "b0966653",
+          "moves": "f92783f2",
+          "tools": "dfd5ae13",
+          "time": "655ed0d6",
+          "units": "f6dd3d9f",
+          "rotary": "f39db727",
+          "warnings": "5e59e845",
+          "values": {
+            "range": "25bb344f",
+            "distance": "7030f2fa",
+            "toolDiameter": "9bf0887c",
+            "toolUnnamed": "c6d81b8e",
+            "none": "41919d2a",
+            "mm": "362c20cc",
+            "inch": "248c2cd2",
+            "timeUnfed": "e1e0f4fe",
+            "warnings": "b1a31f8c"
+          }
+        },
+        "commands": {
+          "title": "793f3976",
+          "label": "ecde98f7",
+          "follow": "698a0eda",
+          "goTo": "67d20032",
+          "goToLabel": "077d9f77",
+          "page": "9902ad84",
+          "pagePrev": "328b22a2",
+          "pageNext": "55d573a6",
+          "empty": "78793711",
+          "pastedName": "4e4d80d1"
+        }
+      },
+      "modals": {
+        "narrow": {
+          "title": "2f4729b8",
+          "text": "42ee26aa"
+        },
+        "welcome": {
+          "title": "347c380e",
+          "subtitle": "1312a31c",
+          "status": {
+            "ready": "bce3931f",
+            "beta": "c5d920aa"
+          },
+          "prefs": {
+            "label": "ce53c2a2"
+          },
+          "devices": {
+            "label": "a499706a"
+          },
+          "sponsors": {
+            "title": "bcce32fc",
+            "fabAcademyAria": "63f7f2cb",
+            "fabAcademyAlt": "dc1d40cc",
+            "slotAria": "4174f3f9",
+            "yourLogo": "e9d02fbe",
+            "cta": "300629d2",
+            "ctaAria": "89d02ca1"
+          }
+        },
+        "laserConfig": {
+          "title": "67c7ee21",
+          "intro": "7f8fe227",
+          "types": {
+            "uv": {
+              "title": "a10e6ff8",
+              "badge": "3fce509d",
+              "text": "30764c90",
+              "action": "322f527b"
+            },
+            "fiber": {
+              "title": "c0af3e55",
+              "badge": "96fd6bd2",
+              "text": "0c7c4f1b",
+              "action": "12bc20b4"
+            }
+          },
+          "diodeNote": "bf6cd322"
+        },
+        "quickstart": {
+          "title": "7ed1245e",
+          "example": "65724008",
+          "loadAria": "c75c265e",
+          "zones": {
+            "isolation": "8fa5b628",
+            "drill": "d565dd75",
+            "clearing": "87070dd6",
+            "cutout": "8a141a48",
+            "unassigned": "3ab0c917"
+          },
+          "designFile": "8ce199bc",
+          "zoneHint": "180cce7e",
+          "process": "beaa6cc6",
+          "processAria": "14f5d052",
+          "backAria": "dd7ab5f2",
+          "dontShow": "5be9bd41",
+          "startEmpty": "157f55ad",
+          "startEmptyAria": "ad10f39c",
+          "loading": "a29948b6"
+        },
+        "support": {
+          "title": "44e00204",
+          "intro": "9ba29d4e",
+          "sponsor": {
+            "title": "63d8a070",
+            "text": "90e0eefa",
+            "copyHint": "88bd4542",
+            "copyAria": "f55cfa3e",
+            "copied": "1a2b118a"
+          },
+          "donate": {
+            "title": "88cb2111",
+            "text": "3417e5bf",
+            "kofi": "0e4595a8",
+            "kofiAria": "826f0fcd"
+          }
+        },
+        "help": {
+          "title": "1cbd800b",
+          "workflow": {
+            "title": "d6aea725",
+            "loadSources": {
+              "title": "49a4a6f2",
+              "text": "952408b6"
+            },
+            "placeBoard": {
+              "title": "5e673eff",
+              "text": "d1cae8a1"
+            },
+            "generate": {
+              "title": "888081c1",
+              "text": "f9d3e416"
+            },
+            "previewExport": {
+              "title": "e7ca29b0",
+              "text": "f323eeb2"
+            },
+            "importFiles": {
+              "title": "7dcd2576",
+              "text": "039769d6"
+            },
+            "assignOperations": {
+              "title": "2edc42e1",
+              "text": "e42fa34b"
+            },
+            "setParameters": {
+              "title": "d59ea61c",
+              "text": "6d42eb6f"
+            },
+            "exportGcode": {
+              "title": "54511893",
+              "text": "af464686"
+            },
+            "openProgram": {
+              "title": "d788538f",
+              "text": "26910434"
+            },
+            "playProgram": {
+              "title": "f8925ca6",
+              "text": "4236108d"
+            },
+            "inspectProgram": {
+              "title": "2d737bff",
+              "text": "40966408"
+            },
+            "stockProgram": {
+              "title": "4cc68e46",
+              "text": "35fa00c9"
+            }
+          },
+          "shortcuts": {
+            "title": "04a08eca",
+            "general": "5b669260",
+            "view": "76ed2d1d",
+            "origin": "373bc4a0",
+            "display": "af02dfcb",
+            "operations": "64e3a904",
+            "global": "16b3bb58",
+            "toggle3d": "4292b176",
+            "undo": "cb570316",
+            "redo": "cdcefaa0",
+            "selectAll": "d3b99953",
+            "group": "0430a8a9",
+            "deleteSelection": "b9144711",
+            "deselect": "bb464ad7",
+            "importSvg": "d81020d6",
+            "zoomIn": "fe159e3a",
+            "zoomOut": "c581b4d3",
+            "zoomInOut": "53f62e83",
+            "fit": "bec51e45",
+            "pan": "72846749",
+            "shiftArrows": "aef12fd3",
+            "panFast": "e443424c",
+            "originBottomLeft": "d36d2b2c",
+            "originCenter": "98936ef8",
+            "originSave": "d673b3b2",
+            "operationTypes": "71fea0b9",
+            "toggleGrid": "efdcefac",
+            "toggleWireframe": "ff41de42",
+            "cycleOperations": "d2f9cc1c",
+            "focusZones": "98e8533d",
+            "removeOperation": "65e5a368",
+            "toggleVisibility": "95cf227f",
+            "showHelp": "66814fd6",
+            "playback": "40164a99",
+            "togglePlay": "8bc1ec99",
+            "stop": "2c5f7042",
+            "step": "7c830594",
+            "ends": "ffef1dbd",
+            "toEnd": "15643298",
+            "orbitKeys": "22f021ce",
+            "listKeys": "02b708ca",
+            "openFiles": "e39777ce",
+            "pauseOrDeselect": "1e2334c6",
+            "verbose": "d1a79be9"
+          },
+          "a11y": {
+            "title": "f0650b3a",
+            "zones": "e44c26af",
+            "zonesIntro": "ee20d288",
+            "toolbar": "f59b22a2",
+            "tree": "71f36769",
+            "properties": "c4af1e4e",
+            "skipNote": "42f09441",
+            "playback": "1e5ea0c7"
+          },
+          "tips": {
+            "title": "f25c4453",
+            "firefox": "0c1b6b59",
+            "dragDetect": "db1d88ff",
+            "protel": "d2989ecb",
+            "eyeIcon": "aa96b038",
+            "mouse": "71f7919a",
+            "vizPanel": "9f20019d",
+            "records": "d0f289bf",
+            "findText": "adbf0c10"
+          },
+          "feedback": {
+            "title": "3fce695d",
+            "text": "1f48cfe6",
+            "linkAria": "b62e9a99"
+          },
+          "docs": "2429fba3",
+          "docsAria": "8d2fe03c",
+          "gotIt": "69bccdcf"
+        },
+        "exporter": {
+          "title": "2b4ea045",
+          "operationsTitle": "0732f482",
+          "orderHint": "e31f31cd",
+          "order": {
+            "label": "d71db753",
+            "help": "f163a931"
+          },
+          "outputTitle": "83b2c546",
+          "filename": {
+            "label": "bdd6fa74",
+            "help": "b1b3bb92"
+          },
+          "singleFile": {
+            "label": "e0f9af98",
+            "help": "8f6ce8c2"
+          },
+          "splitDrills": {
+            "label": "80cfffe0",
+            "help": "4a2d2d57"
+          },
+          "zip": {
+            "label": "4f50f96c",
+            "help": "0c866a32"
+          },
+          "includeComments": {
+            "label": "fe392b79",
+            "help": "0d972493"
+          },
+          "verboseComments": {
+            "label": "f5994f4c",
+            "help": "a90cdd86"
+          },
+          "cncTitle": "99bf90d5",
+          "postProcessor": "83796d06",
+          "toolLibrary": "1333fb99",
+          "toolChanges": {
+            "label": "bee1bac3",
+            "help": "6681af6e"
+          },
+          "groupByTool": {
+            "label": "24bd5052",
+            "help": "4b45c00d"
+          },
+          "optimize": {
+            "label": "71569361",
+            "help": "2b2a4df0"
+          },
+          "laserTitle": "64603af5",
+          "laserPadding": "6ef2c56d",
+          "laserProfile": "ec716733",
+          "settingsHint": "57cedd10",
+          "stencilTitle": "d2cfa4c0",
+          "stencilPadding": "0f2ca5cd",
+          "previewTitle": "21b17c69",
+          "previewing": "415f0502",
+          "stats": {
+            "lines": "644a1905",
+            "operations": "1f02200c",
+            "time": "09940da9",
+            "distance": "e1bb2ff5"
+          },
+          "previewPlaceholder": "62d5b837",
+          "previewAria": "0c77464a",
+          "copy": "1b8e52f8",
+          "cancelAria": "6a783ba2",
+          "calculate": {
+            "label": "1b293162",
+            "help": "163b3eab"
+          },
+          "calculateAria": "2671a6fc",
+          "export": "6fd8d92d",
+          "exportAria": "630b20c4",
+          "reasons": {
+            "commentsOff": "32b6bc2d",
+            "gcodeOnly": "58552481",
+            "nothingToCombine": "e08c3deb",
+            "singleFileOn": "cef4e4ff",
+            "noDrill": "b6047e53",
+            "oneBit": "d72065df",
+            "oneFile": "dcb0bfb4",
+            "notOnPost": "419a1808",
+            "oneToolPerFile": "f7b99055",
+            "singleFileOnly": "6391a1d8",
+            "oneToolInFile": "4e8a8a21"
+          },
+          "summary": {
+            "none": "92c5f17c",
+            "files": "52c9766e",
+            "kind": "65ecc35c",
+            "zip": "4897f229"
+          },
+          "toolNotice": {
+            "shared": "ce66e5bc",
+            "title": "7311a0db",
+            "text": "8309084d",
+            "size": "db32d0a2"
+          },
+          "stencilSeparate": "8e34526c",
+          "releasesPartLast": "95ad9335"
+        },
+        "drillTooling": {
+          "title": "216406d3",
+          "configure": "ca21a93b",
+          "empty": "9239b20a",
+          "subtitle": "20c9c878",
+          "holes": "f2f57e02",
+          "slots": "1c45eac2",
+          "columns": {
+            "size": "89afa659",
+            "features": "c5782e4f",
+            "strategy": "7dd3f35d",
+            "tool": "542c0de3",
+            "toolNumber": "397811b5",
+            "peck": "37932735",
+            "feed": "46ccd324",
+            "plunge": "b9784327",
+            "rpm": "9b442e95"
+          },
+          "help": {
+            "size": "003617e9",
+            "features": "4791d35b",
+            "strategy": "711f3606",
+            "tool": "cda8d665",
+            "toolNumber": "4a18221b",
+            "peck": "4ac133b1",
+            "feed": "e3115765",
+            "plunge": "f026dd20",
+            "rpm": "c8815da2"
+          },
+          "excellonCode": "9bd37e99",
+          "holeSize": "b221f494",
+          "slotSize": "10a0fe52",
+          "strategyAria": "479f7a71",
+          "toolDiameterAria": "e4740566",
+          "toolNumberAria": "5e81bba7",
+          "feedRateAria": "88926ed2",
+          "plungeRateAria": "832d214b",
+          "spindleSpeedAria": "a9695cc2",
+          "peckDepthAria": "024f470c",
+          "strategies": {
+            "peck": "37932735",
+            "mill": "500f71d2",
+            "skip": "7403259f"
+          },
+          "presets": {
+            "flatten": "fb3b5646",
+            "match": "05b50c98"
+          },
+          "notice": {
+            "geometry": "a3ee8010",
+            "strategy": "4126f77f",
+            "machine": "afa3946a"
+          },
+          "inherit": "67f4ce6f"
+        },
+        "toolDetails": {
+          "title": "7ff8e24c",
+          "subtitle": "5d9bc670",
+          "notice": "8e62f93f",
+          "columns": {
+            "number": "397811b5",
+            "type": "4beac360",
+            "diameter": "429fa0c5",
+            "cornerRadius": "9badd610",
+            "tipDiameter": "b85bc04a",
+            "angle": "b231cfa8",
+            "angleTip": "e3f94786",
+            "effectiveDiameter": "9b027d6a",
+            "cuttingLength": "438b16a3",
+            "flutes": "d1ee2153",
+            "shankDiameter": "bfed2d7e",
+            "totalLength": "d7548c43",
+            "holderDiameter": "88c9280f",
+            "holderStickout": "efe6c931",
+            "source": "15303d58"
+          },
+          "cellAria": "23183194",
+          "unnamed": "0b59e169"
+        },
+        "warning": {
+          "title": "d52df5b4"
+        },
+        "zip": {
+          "notArchive": "ed1bd28b",
+          "unsupportedFormat": "f9ef8f3d",
+          "unsupportedBrowser": "45675f43",
+          "tooLarge": "47c219df",
+          "damaged": "5022f110",
+          "empty": "8cd73616",
+          "encrypted": "13e559da",
+          "unsupportedMethod": "4ea6e336"
+        }
+      },
+      "dialogs": {
+        "deleteGeometry": {
+          "title": "ad922c55",
+          "items": "af9eb5ec",
+          "message": "0d49d3e6",
+          "messageWithOps": "eb78718a"
+        },
+        "openCutout": {
+          "probeFailed": "899daa7b",
+          "joined": "cddfe85a",
+          "closed": "157e1002",
+          "remaining": "b3987503",
+          "increase": "13e3f135",
+          "intro": "b3fce37d",
+          "partial": "1151b2c0",
+          "segmentCount": "148d5744",
+          "gaps": "cd3c6cbf",
+          "setTolerance": "dd4b4590",
+          "unknownGaps": "50ad6c02",
+          "tolerance": "6c8e9d97",
+          "test": "0f6bfdac",
+          "title": "5017d5b7",
+          "confirm": "7c780c83",
+          "cancel": "1361d4a2",
+          "positive": "44a4c798"
+        },
+        "drillRecovery": {
+          "intro": "d889a17e",
+          "circles": "ecd64748",
+          "circlesHint": "1940b9d0",
+          "obrounds": "0e6a1139",
+          "obroundsHint": "b1f0177f",
+          "question": "5446e7f0",
+          "title": "49e2e377",
+          "confirm": "07f0d4c7",
+          "cancel": "7403259f"
+        },
+        "deleteOperation": {
+          "title": "e3c4bf7a",
+          "shape": "9244e0f4",
+          "unnamed": "34bacfad",
+          "trace": "9ddf97ab"
+        }
+      },
+      "messages": {
+        "theme": {
+          "loadFailed": "a909e272"
+        },
+        "language": {
+          "loadFailed": "f9a621ed"
+        },
+        "storage": {
+          "settingsNotSaved": "7f91e9fb"
+        },
+        "drill": {
+          "toolingChanged": "6a90fad1",
+          "recovered": "368d2614",
+          "recoverySkipped": "a4192f89",
+          "multiToolOn": "5d9b4048",
+          "multiToolOff": "8a290d31",
+          "modeMilling": "766fbf53",
+          "modePecking": "4f828ef8",
+          "completeTooling": "7ed955e6",
+          "allSkipped": "982a83df",
+          "missingDiameter": "73a1b4b5",
+          "missingNumber": "75a3c729",
+          "squareAsHole": "a06d7f3e",
+          "rectangleRejected": "ad07c8ef",
+          "shapeRejected": "b2f679d0",
+          "laserMarks": "4c4e361a",
+          "peckPositions": "1532a164",
+          "millPaths": "203433a0",
+          "features": "4b2ae0b8",
+          "generated": "5942d026",
+          "withWarnings": "4d7033a0",
+          "noToolSkipped": "4d3ab146",
+          "pointDepth": "7b98d8b6"
+        },
+        "quickstart": {
+          "willShow": "f54c3ac5"
+        },
+        "examples": {
+          "loadFailed": "8039709b",
+          "notFound": "6aaea89e",
+          "loading": "1192b011",
+          "loaded": "4fdf779d"
+        },
+        "export": {
+          "nothingToCopy": "e736405d",
+          "copied": "01880a09",
+          "copyFailed": "dec55c88",
+          "noneSelected": "93e72c4b",
+          "producedNothing": "3757c6c0",
+          "failed": "248c2627",
+          "notReady": "2bf678d9",
+          "noCncOperations": "77cc4a48",
+          "noGcode": "2437c658",
+          "calculationFailed": "b0754fa5",
+          "noneReady": "f64c5813",
+          "skippedFile": "ca7c7371",
+          "nothingExported": "f2bbec7c",
+          "noFiles": "b8a6e2cd",
+          "archive": "ae61aec4",
+          "fileCount": "b3d9cd76",
+          "exportedSkipped": "42d68932",
+          "exported": "e2326ae6",
+          "reasonNotReady": "96a035e9",
+          "reasonNoGcode": "6093b4b0",
+          "operationLabel": "81d32e93",
+          "featureLabel": "203246d6",
+          "noToolChange": "76ec97c7",
+          "toolNumberLimit": "6f8343be",
+          "toolTableLimit": "d3e733b7",
+          "routeIsReplacement": "b72809b0",
+          "noRotaryWord": "0fafb0b8",
+          "rotaryTravel": "2f4602e6",
+          "rotaryNeedsMetric": "9a7624e9",
+          "rotaryNotContinuous": "9ab67b0b",
+          "postNotFound": "05a25c08",
+          "noToolNumber": "b5a76c34",
+          "spindleCapped": "6e99f379",
+          "validationFailed": "f9e78edf",
+          "faultLine": "87b66bad",
+          "nonNumeric": "d2e372cf",
+          "droppedWords": "ddc288cd",
+          "nonFiniteWord": "c32dfe7d",
+          "zeroFeed": "f968ef5b",
+          "belowFloor": "b090e5de",
+          "absoluteZFrames": "6c505794",
+          "absoluteZWrapped": "424f11ba",
+          "absoluteZHeight": "faa10711",
+          "feedOverMax": "bed6812d",
+          "inverseTimeOverMax": "839c824f",
+          "depthOverMax": "165e1f38",
+          "winpcFeedUnit": "8d2bd062",
+          "laserProfileMissing": "902d741a",
+          "reasonNoGeometry": "0180888a",
+          "reasonNoData": "46189d4b",
+          "pngUnavailable": "1961aa31",
+          "pngTooLarge": "58ce0c02",
+          "pngEmpty": "2e047088"
+        },
+        "view": {
+          "canvasEmpty": "b1c59766",
+          "canvasExported": "56f9b000",
+          "canvasFailed": "5eb449cb",
+          "contextFailed": "fda1246e",
+          "no3dContainer": "ea65595f",
+          "view3dActive": "153bfb38",
+          "view3dFailed": "7679478e",
+          "only3d": "a40e6a11",
+          "verboseOn": "2aacb742",
+          "verboseOff": "81f820f4",
+          "zoneFocused": "95f8bc23",
+          "gpuLost": "e8cc2397",
+          "fusionFailed": "0071f3e9"
+        },
+        "files": {
+          "loadFailed": "cc45782a",
+          "unsupportedType": "c86012f6",
+          "readFailed": "476f6142",
+          "stlParseError": "f4b59173",
+          "parseError": "792487ee",
+          "stlLoaded": "cfc4876e",
+          "stlLoadedMeshes": "b3a07b23",
+          "plotterError": "13ffa722",
+          "svgImported": "053ef6bc",
+          "readFailedShort": "376ec10c",
+          "readFailedNamed": "d8efaa60",
+          "loadedPrimitives": "41162b86",
+          "processingError": "826baf91",
+          "dropSkipped": "0e374822",
+          "dropWithSkipped": "e9250dcd",
+          "warningCount": "b1a31f8c",
+          "dropNothing": "7a16a014",
+          "dropFailed": "62d07e12",
+          "dropWarnings": "c8c30554",
+          "dropLoaded": "e151941e",
+          "dropSuccess": "9b5799b6",
+          "fileWarning": "6ba19ae6",
+          "drillsGuessed": "0638c59a",
+          "unknownOperationType": "10f4028f",
+          "invalidType": "92182e58",
+          "programLoaded": "34fb51e5",
+          "programListed": "4dd137d6",
+          "programClosed": "f7356426",
+          "pasteRefused": "859c8932",
+          "pasteEmpty": "e98835a1"
+        },
+        "machine": {
+          "postSwitched": "93125849"
+        },
+        "origin": {
+          "saved": "b71ed242",
+          "reset": "0ca1394f"
+        },
+        "reorder": {
+          "placed": "7bcdd318",
+          "grabbed": "94750e23",
+          "cancelled": "792efcf6"
+        },
+        "history": {
+          "undone": "bb846636",
+          "redone": "7edf9884"
+        },
+        "scene": {
+          "lockedByParent": "9ae704c1",
+          "skippedLocked": "3923f50e",
+          "groupNeedsTwo": "d5b6ecae",
+          "grouped": "ed8647a8",
+          "nothingToUngroup": "1892aa41",
+          "ungrouped": "54111758",
+          "tooManyMeshes": "50277e1a",
+          "locked": "ea327dd9"
+        },
+        "operations": {
+          "sourceChanged": "c7f3da57",
+          "toolChanged": "9b4a5a4b",
+          "toolsChanged": "135564f8",
+          "categorySelected": "f3dd9e10",
+          "generationFailed": "e9d6be07",
+          "removed": "438d4f11",
+          "paramChanged": "e54317f5",
+          "machineChanged": "de6fbe7b",
+          "notFound": "c8858a1d",
+          "noHandler": "3fa6e800",
+          "needToolNumber": "0c3646a1",
+          "generateFirst": "5a8bac47",
+          "previewFailed": "7a59e89b",
+          "previewGenerated": "fb0f42a5",
+          "depthWarning": "318d5012",
+          "invalidCleared": "354da653",
+          "stageFailed": "544aa119",
+          "staleParams": "bcb0e9b2",
+          "postChanged": "ad947866",
+          "transformChanged": "8a8a18d2",
+          "superseded": "decd43ac",
+          "cancelled": "21cb3750",
+          "fieldGenerated": "5df01478",
+          "fieldKinds": {
+            "relief": "002e34a1",
+            "rotary": "4c3c3859",
+            "indexed": "678c1f55"
+          },
+          "passRoles": {
+            "roughing": "95d000bb",
+            "finishing": "1c75c6e1"
+          },
+          "noPaths": "869e260a",
+          "noGeometry": "49dbf434",
+          "laserPaths": "410f868c",
+          "offsets": "b9e81882",
+          "noEngrave": "5acb5951",
+          "engraveGenerated": "ca002478",
+          "pocketOpenPaths": "acb50b26",
+          "noPocket": "57542ead",
+          "pocketGenerated": "5a4c7369",
+          "pathCount": "755c813c",
+          "profileOpenPaths": "60dde36e",
+          "noProfile": "029165ef",
+          "profileGenerated": "a1d8b35b",
+          "noRelief": "9ef195d0",
+          "noReliefSource": "8b25872a",
+          "noRotary": "836ca523",
+          "noRotarySource": "2266e53e",
+          "noIndexed": "379a45d6",
+          "noIndexedSource": "ca84e0f8"
+        },
+        "stock": {
+          "noOriginTarget": "0c3904e5",
+          "nothingToFit": "22198528",
+          "removalFailed": "1bad6ed0",
+          "carverStalls": "cdbbb71c"
+        },
+        "cutout": {
+          "closed": "eb9fbe03",
+          "cannotClose": "51b8391b",
+          "orphansDiscarded": "d3dab2e4",
+          "leftOpen": "42dc17fa",
+          "openSegments": "3460bfb6",
+          "generated": "456ac8d6"
+        },
+        "board": {
+          "rotationSet": "89c1e6c6",
+          "rotationReset": "9366caa6",
+          "mirrorXOn": "5a5fe60a",
+          "mirrorXOff": "7d5470e1",
+          "mirrorYOn": "f4b878e0",
+          "mirrorYOff": "5fb043eb",
+          "originCenter": "7342529f",
+          "cannotCenter": "ebb4e94d",
+          "originBottomLeft": "c8f2445b",
+          "cannotBottomLeft": "572498e5"
+        },
+        "toolpaths": {
+          "needFeeds": "9ddc35f7",
+          "noMotion": "bb52dcff",
+          "calculated": "3bbf2724",
+          "failed": "642355d5",
+          "noContext": "d344e3e5",
+          "droppedRotary": "f2a11b86",
+          "droppedIndexed": "84e856ae",
+          "operationNote": "b0673b46",
+          "slotDropped": "ca00bbf4",
+          "slotTooShort": "d55de0fc",
+          "slotNoExit": "12ba53e9",
+          "tabsSkipped": "7d50d496",
+          "orderNotRefined": "fa317890"
+        },
+        "parser": {
+          "invalidDecimal": "26e7276d",
+          "invalidFormatted": "685fd5ae",
+          "fatal": "78729e40",
+          "excellon": {
+            "formatGuessed": "d1681a36",
+            "metric": "6d45202c",
+            "inch": "ee7502ac",
+            "unknownFmat": "1d2a7cbf",
+            "invalidTool": "8c5a8e4b",
+            "invalidDiameter": "e7a8c3bf",
+            "toolUndefined": "c4a229c6",
+            "m16Orphan": "0647ec19",
+            "noToolSelected": "aad48e8d",
+            "slotCoordinates": "9b9b6b10",
+            "malformedG85": "0de92afb",
+            "slotNoTool": "f4da28e0",
+            "noTools": "c0ad4f59"
+          },
+          "atLine": "6d3e2afa",
+          "largeBoard": "57bd28fc",
+          "nonFiniteBounds": "b068db7b",
+          "parseError": "1e4175a9",
+          "gerber": {
+            "invalidAperture": "b2117ad3",
+            "undefinedMacroIn": "bed7b800",
+            "unparsedAperture": "3b5bd417",
+            "macroEmpty": "ff1ef417",
+            "unclosedRegion": "3e836d53",
+            "regionTooSmall": "e5338ada",
+            "regionDeduped": "c1bfda04",
+            "regionDespiked": "ae5bbad7",
+            "regionSimplified": "15376935",
+            "drawNoAperture": "bd3a34a6",
+            "undefinedAperture": "35b1db1c",
+            "flashNoAperture": "4bf9b39e",
+            "undefinedMacro": "85674d9c",
+            "macroNoGeometry": "a9a4e76f",
+            "macroConvertFailed": "71e4d31a",
+            "unsupportedFlash": "108e885f"
+          },
+          "invalidData": "db5269f5",
+          "stl": {
+            "noTriangles": "6d4dc4d8",
+            "trailingBytes": "dfdf147a",
+            "partialFacet": "74190d9f"
+          },
+          "svg": {
+            "invalid": "c5e9d489",
+            "invalidDetail": "cbb2cb44",
+            "parseError": "aea550eb",
+            "nonUniformScale": "85af371b",
+            "viewBoxUnits": "4c2a3ca8",
+            "assumed96dpi": "e100644b",
+            "textElements": "9f1530c0",
+            "fillRule": "20db0c2c",
+            "stylesheets": "6fd8d6d1",
+            "useElements": "75a44ed2",
+            "clipPaths": "e2b405a5"
+          },
+          "gcode": {
+            "noMotion": "fe28a9b8",
+            "unknownG": "4f90e66b",
+            "unknownM": "e7a46a55",
+            "severalWcs": "bc7e9e0f",
+            "blockDelete": "59ee2a09",
+            "systemCommand": "3e3cf011",
+            "unsupportedSyntax": "ce8f24cf",
+            "probe": "1669ecff",
+            "splineAsLine": "f6832310",
+            "cutterCompensation": "4b55e0b1",
+            "cycleApproximate": "18e6df31",
+            "cycleNoDepth": "24574887",
+            "subprogram": "754f9d89",
+            "offsetTable": "ce12008d",
+            "secondRotary": "e64c61d0",
+            "machineMove": "c1f295a8",
+            "machineXY": "b8442cc5",
+            "relativeAfterMachine": "b1154170",
+            "noMotionMode": "e745b167",
+            "motionAfterCancel": "c3453a4e",
+            "badArc": "d0ed3b79",
+            "arcRadiusMismatch": "8bf413f6",
+            "arcCenterAbsolute": "40740090",
+            "arcCenterRelative": "c33d5734",
+            "recordIgnored": "3b42a16b",
+            "interpret": {
+              "spiralPass": "e07b7a38",
+              "rotaryCuts": "dcf15b19"
+            },
+            "toolByNote": "1fe0893e"
+          },
+          "noParser": "0150cc29",
+          "errors": "a1040a45",
+          "failed": "e5eb6f34"
+        },
+        "rotary": {
+          "radial": {
+            "depthPastModel": "39c284a7",
+            "uncovered": "bd33826b",
+            "stubUnderTool": "b605405b",
+            "nearCenterline": "b1f1cc89"
+          },
+          "indexed": {
+            "blankDerived": "6888933f",
+            "modelTruncated": "c08cce11",
+            "stubUnderTool": "612297c8",
+            "depthClamped": "0a30fb08",
+            "depthWindowShort": "da2ba010",
+            "noRoutes": "e0f655fa",
+            "needsAWord": "a0858f57",
+            "needsWord": "c5710129",
+            "fluteShort": "b008bb3d",
+            "axialMismatch": "3247feba"
+          }
+        },
+        "vcarve": {
+          "openPaths": "24852924",
+          "none": "cd481b71",
+          "skippedShapes": "5f03527a",
+          "failedShape": "afcfb77d",
+          "failedHint": "9a9b795e",
+          "generated": "81bf43c6",
+          "floors": {
+            "depthLimit": "e1674180",
+            "bitReach": "79cedf7c"
+          },
+          "floorsRidges": {
+            "depthLimit": "0875833e",
+            "bitReach": "6ef72b0e"
+          }
+        },
+        "stencil": {
+          "regHolesSkipped": "3489c9b8",
+          "cornersSquare": "7b54f6c4",
+          "padsExcluded": "6bd21749",
+          "cornerBelowCutter": "033e42e2",
+          "needsTool": "84726b43",
+          "none": "7aa8b978",
+          "noneSkipped": "b3f5a5fe",
+          "generated": "3237e8fc",
+          "generatedSkipped": "2d014f10",
+          "skippedPads": "0fdcee10"
+        },
+        "mesh": {
+          "degenerateAxial": "568508e6",
+          "degenerateAxis": "661b5648",
+          "ambiguousWinding": "bb5d9702",
+          "outsideBlank": "d0183b24",
+          "degenerateXY": "f01c7a4e",
+          "depthFlattened": "766ca21a",
+          "noCoverage": "1c2eaed4",
+          "noLength": "fea46cb8"
+        }
+      },
+      "history": {
+        "deleteItems": "4e1b415d",
+        "ungroupMany": "cff33be4",
+        "action": "262675d2",
+        "composite": "cc5eb02b",
+        "move": "6e050260",
+        "deleteShapes": "8d914536",
+        "group": "5b0bacda",
+        "ungroup": "3817fec2",
+        "removeOperations": "62785f70",
+        "show": "b8d39748",
+        "hide": "c21dc408",
+        "lock": "d474f99c",
+        "unlock": "0b7fff00",
+        "editTransform": "91b64d60"
+      },
+      "form": {
+        "noCompatibleTools": "67661bf8",
+        "toolOptionTapered": "2f2eda90",
+        "valueInUnit": "11776487",
+        "notAvailable": "9ab3b5c4",
+        "lockedBy": "2631dacc",
+        "incompatible": "2683433c",
+        "source": {
+          "user": "4ca670ed",
+          "record": "42a3ee5f",
+          "note": "63100a4a",
+          "guess": "5dcca684",
+          "fit": "ce28f610",
+          "plan": "4fd95723",
+          "default": "c4933885"
+        }
+      },
+      "validation": {
+        "mustBeNumber": "ae573e38",
+        "min": "3b7523ae",
+        "max": "0572e90b"
+      },
+      "ops": {
+        "isolation": {
+          "label": "a69bafce",
+          "short": "5bd657b8"
+        },
+        "drill": {
+          "label": "4d744b4f",
+          "short": "6d21dad1",
+          "generate": "1c1ebbe3",
+          "generateLaser": "f584a0d0"
+        },
+        "clearing": {
+          "label": "8fb3a450",
+          "short": "8c74022b"
+        },
+        "cutout": {
+          "label": "5c91c5bc",
+          "short": "b2bc15ec",
+          "generate": "6a2f0d18",
+          "generateLaser": "dacbab03"
+        },
+        "stencil": {
+          "label": "c060b465",
+          "short": "aec62e64",
+          "generate": "ca0caba3"
+        },
+        "profile": {
+          "label": "8a5164cd",
+          "short": "7084f24d",
+          "generate": "e4a0a529"
+        },
+        "pocket": {
+          "label": "7a4da66f",
+          "short": "3759784a",
+          "generate": "917f5faf"
+        },
+        "vcarve": {
+          "label": "fc965200",
+          "short": "fc965200",
+          "generate": "78fbf72b"
+        },
+        "relief": {
+          "label": "4c223a9a",
+          "short": "8dda1681",
+          "generate": "ade8b70c"
+        },
+        "rotary": {
+          "label": "286492a5",
+          "short": "06272b39",
+          "generate": "b8e22230"
+        },
+        "engrave": {
+          "label": "a7bd9098",
+          "short": "a7bd9098",
+          "generate": "34c90522"
+        },
+        "pattern": {
+          "label": "83ead682",
+          "short": "83ead682"
+        },
+        "unassigned": {
+          "label": "371e553b",
+          "short": "371e553b"
+        }
+      },
+      "artifacts": {
+        "offsets": {
+          "label": "970e8af8",
+          "label3d": "16d9f107"
+        },
+        "preview": {
+          "label": "468b7fec"
+        },
+        "toolpath": {
+          "label": "42044346"
+        }
+      },
+      "stages": {
+        "geometry": {
+          "label": "7cddd0ed"
+        },
+        "strategy": {
+          "label": "bf16cccb"
+        },
+        "machine": {
+          "label": "00f8ea65"
+        },
+        "output": {
+          "label": "a43d46a5"
+        }
+      },
+      "categories": {
+        "post": "2355310f",
+        "stock": "5e443016",
+        "heights": "ca5ad8a7",
+        "rotary": "717c4529",
+        "tool": "a683c330",
+        "blank": "61e054ad",
+        "bounds": "4089dfaa",
+        "holding": "ceef85a0",
+        "offset": "27316145",
+        "depth": "07bfdf88",
+        "passes": "e3f45061",
+        "roughing": "b2d0f49b",
+        "finishing": "8f991a41",
+        "tabs": "82aee0b1",
+        "drill": "21467b46",
+        "pattern": "6d891800",
+        "quality": "851855d7",
+        "feeds": "71bfa9cd",
+        "toolpath": "d18161d7",
+        "general": "cebcf08d",
+        "laser": "8b0b1ae8",
+        "stencil": "7f0bbaf1",
+        "laser_geometry": "5bd657b8",
+        "laser_strategy": "6fa7bd90",
+        "laser_cutout": "27316145",
+        "strategy": "7f33ca51",
+        "cutout": "cacef2c9",
+        "machine": "a7b9c917",
+        "laser_export": "d2b5d0cf"
+      },
+      "params": {
+        "applyOrigin": {
+          "label": "98de16ee",
+          "help": "2ad11e09"
+        },
+        "applyRotation": {
+          "label": "baa61042",
+          "help": "71689de7"
+        },
+        "arcReconstruction": {
+          "label": "aec23de0",
+          "help": "bb61808b"
+        },
+        "boardBounds": {
+          "label": "77de23d9",
+          "help": "3984541d"
+        },
+        "boardRotation": {
+          "label": "d51d05be",
+          "help": "0b14832d"
+        },
+        "boardSize": {
+          "label": "e1b6ba29",
+          "help": "faf09906"
+        },
+        "bottomLeft": {
+          "label": "10d3f4af",
+          "help": "acb685f6"
+        },
+        "bwMode": {
+          "label": "0cff9498",
+          "help": "adee1019"
+        },
+        "cannedCycle": {
+          "label": "c3c36437",
+          "help": "4a1f7d88",
+          "options": {
+            "none": "fa9df94b",
+            "G81": "b1df6bb4",
+            "G82": "6b76746c",
+            "G83": "ec9ac49b",
+            "G73": "db71d00b"
+          }
+        },
+        "center": {
+          "label": "34a0f731",
+          "help": "cfb49189"
+        },
+        "combineOffsets": {
+          "label": "dd133d6c",
+          "help": "1a18d5cc"
+        },
+        "cutDepth": {
+          "label": "18a6fc9d",
+          "help": "b7c1a273"
+        },
+        "cutSide": {
+          "label": "edf13e93",
+          "help": "6f3f07ba",
+          "options": {
+            "outside": "5f6ba6e7",
+            "inside": "f27d4d7c",
+            "on": "8c8b8b6a"
+          }
+        },
+        "cutouts": {
+          "label": "fd16094d"
+        },
+        "debugArcs": {
+          "label": "acb337e0",
+          "help": "dd95d01f"
+        },
+        "debugPoints": {
+          "label": "98f331be",
+          "help": "058066c2"
+        },
+        "depthPerPass": {
+          "label": "1c16a8d3",
+          "help": "5f32d46c"
+        },
+        "detectNesting": {
+          "label": "b0076dbd",
+          "help": "4fb65bd0"
+        },
+        "drillMultiTool": {
+          "label": "106a9a51",
+          "help": "267bd563"
+        },
+        "drillPointComp": {
+          "label": "ecd12ad1",
+          "help": "729f5890"
+        },
+        "drillStepOver": {
+          "label": "23bafa44",
+          "help": "7fd23551"
+        },
+        "drillMultiDepth": {
+          "label": "52638923",
+          "help": "37c0a538"
+        },
+        "drillDepthPerPass": {
+          "label": "1c16a8d3",
+          "help": "84328cb3"
+        },
+        "drillEntryType": {
+          "label": "5527782d",
+          "help": "b41db2ba",
+          "options": {
+            "helix": "a899badc",
+            "plunge": "2fb93550"
+          }
+        },
+        "drills": {
+          "label": "6e4b2d06"
+        },
+        "dwellTime": {
+          "label": "74302fd5",
+          "help": "d1092c82"
+        },
+        "startCode": {
+          "label": "1c46ed31",
+          "help": "21fd0d88"
+        },
+        "endCode": {
+          "label": "4d14d086",
+          "help": "31f33fd2"
+        },
+        "entryType": {
+          "label": "3810766c",
+          "help": "fa2a4ddb",
+          "options": {
+            "plunge": "2fb93550"
+          }
+        },
+        "feedRate": {
+          "label": "02d243be",
+          "help": "f2921a36"
+        },
+        "finishStepover": {
+          "help": "ac10a5f9",
+          "label": "ebd4c621"
+        },
+        "finishingPass": {
+          "help": "331d62a8",
+          "label": "034400b6"
+        },
+        "fusionMode": {
+          "label": "3810fc7f",
+          "help": "24223510"
+        },
+        "units": {
+          "label": "c0475b2a",
+          "help": "f8b2a3cd",
+          "options": {
+            "mm": "362c20cc",
+            "inch": "248c2cd2"
+          }
+        },
+        "grid": {
+          "label": "e2064587",
+          "help": "b51b2ac9"
+        },
+        "showToolpaths": {
+          "label": "b16bc017",
+          "help": "51c8a4a5"
+        },
+        "stockWireframe": {
+          "label": "8c0b574e",
+          "help": "a4570517"
+        },
+        "indexDwell": {
+          "help": "bff5a485",
+          "label": "f1ac4baf"
+        },
+        "rotaryAxisHeight": {
+          "label": "80253741",
+          "help": "fe766061",
+          "placeholder": "0c7a2af9"
+        },
+        "indexedAxisOvercut": {
+          "label": "bffe4a94",
+          "help": "0a75e001",
+          "placeholder": "5b0c609f"
+        },
+        "indexedBlankWidth": {
+          "label": "56aae822",
+          "help": "9b167c90",
+          "placeholder": "5b0c609f"
+        },
+        "indexedCollisionGuard": {
+          "label": "921c6525",
+          "help": "b468e2ae"
+        },
+        "indexedCrossFinish": {
+          "label": "790849fe",
+          "help": "41c40328"
+        },
+        "indexedDepth": {
+          "label": "6444bce2",
+          "help": "d0f3bce6",
+          "placeholder": "5b0c609f"
+        },
+        "indexedFaceCount": {
+          "label": "ea3234ee",
+          "help": "dd47c108",
+          "options": {
+            "2": "1ec8b69a",
+            "3": "b1a0d104",
+            "4": "bb848b44",
+            "6": "e569f8b4",
+            "8": "49d6105b"
+          }
+        },
+        "indexedRasterAxis": {
+          "label": "8558b000",
+          "help": "eb3369f0",
+          "options": {
+            "axial": "6f491f68",
+            "cross": "4b9be493"
+          }
+        },
+        "indexedRoughStepdown": {
+          "label": "a5639bc7",
+          "help": "053d3158"
+        },
+        "indexedStartAngle": {
+          "label": "32c602e7",
+          "help": "a954f6f8"
+        },
+        "laserClearStrategy": {
+          "label": "6fa7bd90",
+          "help": "47c265a6",
+          "options": {
+            "filled": "48d165b8",
+            "offset": "f99708f9",
+            "hatch": "e3577960"
+          }
+        },
+        "laserClearingPadding": {
+          "label": "1352149a",
+          "help": "f121a044"
+        },
+        "laserHatchPasses": {
+          "label": "d6fc2e0b",
+          "help": "49b8b163"
+        },
+        "colorPerPass": {
+          "help": "cdd51e82",
+          "label": "46cdd6e4"
+        },
+        "laserCutSide": {
+          "label": "edf13e93",
+          "help": "c7389ae5",
+          "options": {
+            "outside": "f87ea2e4",
+            "inside": "c62f2074",
+            "on": "8264ce7f"
+          }
+        },
+        "laserExportPadding": {
+          "label": "0eac11d1",
+          "help": "e7a53899"
+        },
+        "exportDPI": {
+          "label": "15dd9305",
+          "help": "ad44fcbe"
+        },
+        "exportFormat": {
+          "label": "22021ca9",
+          "help": "0c8a9247",
+          "options": {
+            "svg": "77479134",
+            "png": "fb590714"
+          }
+        },
+        "laserHatchAngle": {
+          "label": "25c334c9",
+          "help": "99c7c861"
+        },
+        "heatManagement": {
+          "label": "960c0fb5",
+          "help": "3c7c9e69",
+          "options": {
+            "off": "6ca8d34d",
+            "standard": "a98ca73d"
+          }
+        },
+        "laserIsolationWidth": {
+          "label": "f064af44",
+          "help": "03b32c22"
+        },
+        "laserLinesPerCm": {
+          "help": "3b8046fb",
+          "label": "a6a974f4"
+        },
+        "laserLinesPerInch": {
+          "help": "196424bf",
+          "label": "d0a78dec"
+        },
+        "language": {
+          "label": "8ec3f552"
+        },
+        "theme": {
+          "label": "d2f9a07d",
+          "options": {
+            "dark": "76c6c114",
+            "light": "abc9e05c",
+            "hc-dark": "5e104b41",
+            "hc-light": "e6c94899"
+          }
+        },
+        "activeProfile": {
+          "label": "e628b544",
+          "help": "ecec63b7",
+          "options": {
+            "generic": "5a7a1885"
+          }
+        },
+        "reverseCutOrder": {
+          "label": "f2f8e796",
+          "help": "12d2fdc3"
+        },
+        "laserSpacingMode": {
+          "help": "67a4f5c5",
+          "label": "97e0e72b",
+          "options": {
+            "stepover": "6ccc23eb",
+            "lpcm": "a6a974f4",
+            "lpi": "3787250c"
+          }
+        },
+        "laserSpotSize": {
+          "label": "7dd4148a",
+          "help": "4274d108"
+        },
+        "spotSize": {
+          "label": "7dd4148a",
+          "help": "71f0d45f"
+        },
+        "layerColors": {
+          "label": "a866da1f",
+          "help": "98425c54"
+        },
+        "lineNumbers": {
+          "label": "0d603081",
+          "help": "7d1401fa"
+        },
+        "lineNumberStep": {
+          "label": "2b213583",
+          "help": "c5404b47"
+        },
+        "arcResolution": {
+          "label": "ce1904aa",
+          "help": "152af878"
+        },
+        "laserStepOver": {
+          "label": "23bafa44",
+          "help": "de39dd8b"
+        },
+        "svgGrouping": {
+          "label": "57c4228b",
+          "help": "b9f546bf",
+          "options": {
+            "none": "41919d2a",
+            "layer": "8270a05d",
+            "group": "982d17ab",
+            "color": "bf23f15f"
+          }
+        },
+        "millHoles": {
+          "label": "4c931725",
+          "help": "9a160f6c"
+        },
+        "mirrorGeometry": {
+          "help": "6f69ad41",
+          "label": "dec304dd"
+        },
+        "multiDepth": {
+          "label": "b12a4805",
+          "help": "21bdb9ab"
+        },
+        "offsets": {
+          "label": "970e8af8",
+          "help": "30caed87"
+        },
+        "originOffset": {
+          "label": "4f7c71e9",
+          "help": "9e41c87e"
+        },
+        "pads": {
+          "label": "7d473c6a"
+        },
+        "passes": {
+          "label": "1b8f9a6b",
+          "help": "7d4d25eb"
+        },
+        "thickness": {
+          "label": "f6eefb1c",
+          "help": "2d650ab3"
+        },
+        "thicknessCopper": {
+          "label": "aab7e9ef",
+          "help": "4fe051ab"
+        },
+        "width": {
+          "label": "568277e4",
+          "help": "9ae8b8c3"
+        },
+        "length": {
+          "label": "209ae2b4",
+          "help": "8049fc9e"
+        },
+        "margin": {
+          "label": "91eed5eb",
+          "help": "32db45f9"
+        },
+        "material": {
+          "label": "fcf27631",
+          "help": "10a561c3",
+          "options": {
+            "fr": "90560868",
+            "plywood": "369520ae",
+            "mdf": "81e8c2e5",
+            "hardwood": "dfc45738",
+            "softwood": "8371c0e5",
+            "acrylic": "b06124bf",
+            "aluminum": "9f966aa5",
+            "foam": "2a8b8617",
+            "custom": "6bb984e3"
+          }
+        },
+        "zeroReference": {
+          "label": "cc3a5d8d",
+          "help": "4cb463dd",
+          "options": {
+            "material": "cd385608",
+            "bed": "bcf08420"
+          }
+        },
+        "coolant": {
+          "label": "7556f1f2",
+          "help": "ffbac33c",
+          "options": {
+            "none": "41919d2a",
+            "mist": "5a17d055",
+            "flood": "5fb62b34"
+          }
+        },
+        "vacuum": {
+          "label": "296e6dbb",
+          "help": "ea4902d7"
+        },
+        "peckDepth": {
+          "label": "d84401a8",
+          "help": "6b2380db"
+        },
+        "plungeRate": {
+          "label": "49666ac7",
+          "help": "a05c2ddb"
+        },
+        "pocketStrategy": {
+          "help": "fbfe62b7",
+          "label": "d64a3e27",
+          "options": {
+            "offset": "5d1623e8",
+            "raster": "d733b34d"
+          }
+        },
+        "postProcessor": {
+          "label": "2355310f",
+          "help": "d6b89ef7"
+        },
+        "preprocessed": {
+          "label": "dd96f0bf",
+          "help": "7d8b45c0"
+        },
+        "previews": {
+          "label": "ac99e74d",
+          "help": "88203f70"
+        },
+        "rapidFeed": {
+          "label": "bfd145a6",
+          "help": "5fe71598"
+        },
+        "rasterAngle": {
+          "help": "c2fe9647",
+          "label": "b4c1631e"
+        },
+        "rasterBidirectional": {
+          "help": "d17405c2",
+          "label": "91b25a78"
+        },
+        "optimizeToolpath": {
+          "label": "7ac3f7b9",
+          "help": "f7692907"
+        },
+        "regions": {
+          "label": "a73a9e7d"
+        },
+        "reliefBoundaryMm": {
+          "label": "cf48dc8b",
+          "help": "633e6bc8"
+        },
+        "reliefBoundaryMode": {
+          "label": "bd9b9dcc",
+          "help": "2dd613a8",
+          "options": {
+            "stop": "84160249",
+            "rollover": "4645beef",
+            "extend": "6931b8e2"
+          }
+        },
+        "reliefCellSize": {
+          "label": "a92500e5",
+          "help": "dea23b85",
+          "placeholder": "5b0c609f"
+        },
+        "reliefCornerRadius": {
+          "label": "4dde1b0d",
+          "help": "187e96bf"
+        },
+        "reliefCrossFinish": {
+          "label": "790849fe",
+          "help": "13acaf31"
+        },
+        "reliefDepth": {
+          "label": "6444bce2",
+          "help": "beb74ed8",
+          "placeholder": "5b0c609f"
+        },
+        "reliefDepthMapping": {
+          "label": "b496f91b",
+          "help": "6d462bc7",
+          "options": {
+            "scaled": "0e2f2a05",
+            "literal": "0bb55912"
+          }
+        },
+        "reliefFinishStepoverPct": {
+          "label": "4e04a1f3",
+          "help": "0dec4d5f"
+        },
+        "reliefGridMaxDim": {
+          "label": "4e029001",
+          "help": "3695c9e0"
+        },
+        "reliefInvert": {
+          "label": "3c80e07a",
+          "help": "283982c9"
+        },
+        "reliefMaskUncovered": {
+          "label": "957f8046",
+          "help": "d93f6033"
+        },
+        "reliefMinSegmentLength": {
+          "label": "da2a8866",
+          "help": "b0439513"
+        },
+        "reliefMode": {
+          "label": "755e8921",
+          "help": "0d69f0b2",
+          "options": {
+            "roughing": "b2d0f49b",
+            "finishing": "8f991a41",
+            "both": "03c52422"
+          }
+        },
+        "reliefRasterAxis": {
+          "label": "8558b000",
+          "help": "45a85fff",
+          "options": {
+            "x": "84e4bd75",
+            "y": "83e4bbe2"
+          }
+        },
+        "reliefRoughStepdown": {
+          "label": "a5639bc7",
+          "help": "fdbbdca0"
+        },
+        "reliefRoughStepoverPct": {
+          "label": "b9756df9",
+          "help": "144f2c42"
+        },
+        "reliefRoughStock": {
+          "label": "fb58532f",
+          "help": "e7d6713c"
+        },
+        "reliefSimplifyTolerance": {
+          "label": "b974aa58",
+          "help": "fd944e76"
+        },
+        "reliefSkipFloor": {
+          "label": "ce3356e8",
+          "help": "e6e5fccf"
+        },
+        "reliefStartDepth": {
+          "label": "0fb14351",
+          "help": "3a49da43"
+        },
+        "reliefToolShape": {
+          "label": "eab82e36",
+          "help": "dc4f0ff8",
+          "options": {
+            "ball": "04591ca8",
+            "flat": "d8fb8c9c",
+            "bull": "b3a71ac0"
+          }
+        },
+        "resetRotation": {
+          "label": "1897ce8f",
+          "help": "0aaefab9"
+        },
+        "resetUnsaved": {
+          "label": "f285f4b4",
+          "help": "8e8cb07c"
+        },
+        "retractHeight": {
+          "label": "766b5080",
+          "help": "bd346897"
+        },
+        "rolandModel": {
+          "help": "4750d393",
+          "label": "b42ca024",
+          "options": {
+            "custom": "c979bd12"
+          },
+          "notes": {
+            "mdx15": "e85e4beb",
+            "mdx20": "21ba1223",
+            "imodela": "fcd2cc54",
+            "srm20": "eddac7b1",
+            "egx350": "ae77c2a4",
+            "custom": "e2b2dcd2"
+          }
+        },
+        "rolandZMode": {
+          "help": "2e162c54",
+          "label": "fe7c4696",
+          "options": {
+            "3d": "ed082a78",
+            "2.5d": "3d6dd8de"
+          }
+        },
+        "rotaryAxis": {
+          "label": "125e26fb",
+          "help": "96380ba5",
+          "options": {
+            "x": "4c247ef0",
+            "y": "dcbfbf36"
+          }
+        },
+        "rotaryChuckSide": {
+          "label": "3e72da4b",
+          "help": "a8200455",
+          "options": {
+            "low": "bd72ea39",
+            "high": "1ad80963"
+          }
+        },
+        "rotaryGrid": {
+          "label": "18e9a004",
+          "help": "dd2d4dba"
+        },
+        "rotaryWorkholding": {
+          "label": "8a3a5659",
+          "help": "b35f1912"
+        },
+        "rotaryBlankDiameter": {
+          "label": "c6846889",
+          "help": "586dc6b9",
+          "placeholder": "5b0c609f"
+        },
+        "rotaryCellSize": {
+          "label": "a92500e5",
+          "help": "0dacf52a",
+          "placeholder": "5b0c609f"
+        },
+        "rotaryChuckEndMm": {
+          "label": "bf65c8b7",
+          "help": "e2700403"
+        },
+        "rotaryChuckEndMode": {
+          "label": "9811a5c2",
+          "help": "d6c39352",
+          "options": {
+            "stop": "3cc9f7f7",
+            "rollover": "50421ff8",
+            "taper": "9af2dd0a"
+          }
+        },
+        "rotaryCornerRadius": {
+          "label": "4dde1b0d",
+          "help": "d4c81b46"
+        },
+        "rotaryDepth": {
+          "label": "6444bce2",
+          "help": "2645ec6c",
+          "placeholder": "5b0c609f"
+        },
+        "rotaryFinishPattern": {
+          "label": "02b3ce3b",
+          "help": "74bb99c1",
+          "options": {
+            "spiral": "58a6a4b5",
+            "along": "a038f233",
+            "around": "ca5fa2ff"
+          }
+        },
+        "rotaryFinishStepoverPct": {
+          "label": "4e04a1f3",
+          "help": "8c8749f5"
+        },
+        "rotaryGridMaxDim": {
+          "label": "4e029001",
+          "help": "f10d4f2f"
+        },
+        "rotaryHoldingMode": {
+          "label": "06869ea0",
+          "help": "694d7d6b",
+          "options": {
+            "between_centers": "b17790bb",
+            "chuck_only": "7e5b1553"
+          }
+        },
+        "rotaryKinematics": {
+          "label": "d0c507bd",
+          "help": "1abf976c",
+          "options": {
+            "radial": "e1c0001f",
+            "indexed": "e8e3a2cf"
+          }
+        },
+        "rotaryMinRadius": {
+          "label": "da180a92",
+          "help": "b4795256"
+        },
+        "rotaryMode": {
+          "label": "755e8921",
+          "help": "5d56310c",
+          "options": {
+            "roughing": "b2d0f49b",
+            "finishing": "8f991a41",
+            "both": "03c52422"
+          }
+        },
+        "rotaryRoughAxis": {
+          "label": "95260956",
+          "help": "6bbc00a6",
+          "options": {
+            "x": "a038f233",
+            "y": "69c9783f"
+          }
+        },
+        "rotaryRoughStepdown": {
+          "label": "a5639bc7",
+          "help": "0bfb0ad2"
+        },
+        "rotaryRoughStepoverPct": {
+          "label": "b9756df9",
+          "help": "f1f118b6"
+        },
+        "rotaryRoughStock": {
+          "label": "7b02ea0f",
+          "help": "7a33ae58"
+        },
+        "rotaryRoute": {
+          "help": "72acf642",
+          "label": "9dd52e67",
+          "options": {
+            "a-word": "a3d9f416",
+            "a-linear": "13445fbb",
+            "wrapped-linear": "29880384",
+            "off": "58f50e44"
+          }
+        },
+        "rotaryStockShape": {
+          "label": "382dd804",
+          "help": "0494b953",
+          "options": {
+            "round": "7ec5aee0",
+            "square": "941b1d2b"
+          }
+        },
+        "rotaryTailEndMm": {
+          "label": "df4034b9",
+          "help": "a62a5159"
+        },
+        "rotaryTailEndMode": {
+          "label": "340f4b24",
+          "help": "6474a6ba",
+          "options": {
+            "stop": "3cc9f7f7",
+            "rollover": "50421ff8",
+            "taper": "9af2dd0a"
+          }
+        },
+        "rotaryToolShape": {
+          "label": "eab82e36",
+          "help": "74652b11",
+          "options": {
+            "ball": "04591ca8",
+            "flat": "d8fb8c9c",
+            "bull": "b3a71ac0"
+          }
+        },
+        "rulers": {
+          "label": "c7a209cd",
+          "help": "f1ee62e2"
+        },
+        "safeZ": {
+          "label": "4acb32ef",
+          "help": "ff02a267"
+        },
+        "spindleDwell": {
+          "help": "dffaa1c8",
+          "label": "62fa8af3"
+        },
+        "spindleSpeed": {
+          "label": "0a88a0c8",
+          "help": "1402757d"
+        },
+        "spotDepth": {
+          "help": "278d2bd4",
+          "label": "f84d42d5"
+        },
+        "spotDrill": {
+          "help": "8b4d76c8",
+          "label": "1b5084b9"
+        },
+        "stencilAddRegHoles": {
+          "help": "13219fc8",
+          "label": "2ad11f5a"
+        },
+        "stencilExcludeDrillPads": {
+          "help": "065b0d01",
+          "label": "9658b3a3"
+        },
+        "stencilExportPadding": {
+          "help": "6b627cc3",
+          "label": "0eac11d1"
+        },
+        "stencilIgnoreRegions": {
+          "help": "0bb83bef",
+          "label": "9606785b"
+        },
+        "stencilOffset": {
+          "help": "8b5071bf",
+          "label": "f7ebccdb"
+        },
+        "stencilMachine": {
+          "label": "8c8d4181",
+          "help": "af537036",
+          "options": {
+            "router": "4cf63964",
+            "knife": "42bce367"
+          }
+        },
+        "stencilCornerRadius": {
+          "label": "f9d1b08d",
+          "help": "068995d9"
+        },
+        "stencilRegDiameter": {
+          "help": "95311275",
+          "label": "b70d9b18"
+        },
+        "stencilRegMargin": {
+          "help": "14b5a68e",
+          "label": "c437b44d"
+        },
+        "stepOver": {
+          "label": "23bafa44",
+          "help": "ced281c5"
+        },
+        "tabHeight": {
+          "label": "e173ca12",
+          "help": "cf8f3d56"
+        },
+        "tabWidth": {
+          "label": "3fc7086f",
+          "help": "42319d32"
+        },
+        "tabs": {
+          "label": "201e20be",
+          "help": "7f427ff4"
+        },
+        "tool": {
+          "label": "4b3171f2",
+          "help": "cefd9820"
+        },
+        "toolDiameter": {
+          "label": "de5e89cd",
+          "help": "1b98d0b6"
+        },
+        "toolLengthCompMode": {
+          "help": "f8a24566",
+          "label": "36106721",
+          "options": {
+            "none": "41919d2a",
+            "table": "77f3b553",
+            "table-implicit": "aeb87bc0",
+            "probe": "11e28fb3"
+          }
+        },
+        "absoluteZ": {
+          "label": "d126a135",
+          "help": "af280fec"
+        },
+        "toolNumber": {
+          "label": "09b506e3",
+          "help": "2453a0f9"
+        },
+        "traces": {
+          "label": "20a37df6"
+        },
+        "travelZ": {
+          "label": "b0a91dca",
+          "help": "c65a2548"
+        },
+        "vbitAngle": {
+          "label": "229ddb93",
+          "help": "75d72635"
+        },
+        "vbitTipRadius": {
+          "label": "34157ccd",
+          "help": "4ad1a49d"
+        },
+        "vcarveCornerAngle": {
+          "label": "05ef036a",
+          "help": "71415c09"
+        },
+        "vcarveSampleSpacing": {
+          "label": "579bdf91",
+          "help": "1eab7e7d"
+        },
+        "vcarveNoiseThreshold": {
+          "label": "b47e7cd9",
+          "help": "b32abe3d"
+        },
+        "vcarveMaxDepth": {
+          "help": "eb28170c",
+          "label": "568382fc"
+        },
+        "vcarveMinChainLength": {
+          "label": "37a6b3e9",
+          "help": "89774392"
+        },
+        "vcarveStartDepth": {
+          "help": "42b22255",
+          "label": "0fb14351"
+        },
+        "verboseDebug": {
+          "label": "909b761d",
+          "help": "f6351d85"
+        },
+        "wireframe": {
+          "label": "8c0b574e",
+          "help": "bb70304c"
+        },
+        "makeraToolChangeMode": {
+          "label": "b28cd90d",
+          "options": {
+            "atc": "6ff6c45e",
+            "manual": "7f941eff"
+          }
+        },
+        "synthetosWorkOffset": {
+          "label": "c2aa6234",
+          "help": "6faac768",
+          "options": {
+            "G54": "7f116ac4",
+            "G55": "80116c57",
+            "G56": "81116dea",
+            "G57": "82116f7d",
+            "G58": "731157e0",
+            "G59": "74115973"
+          }
+        },
+        "fanucProgramNumber": {
+          "label": "5f29db1d"
+        },
+        "fanucProgramName": {
+          "label": "f1957230"
+        },
+        "fanucWorkOffset": {
+          "label": "c2aa6234",
+          "options": {
+            "G54": "7f116ac4",
+            "G55": "80116c57",
+            "G56": "81116dea",
+            "G57": "82116f7d",
+            "G58": "731157e0",
+            "G59": "74115973"
+          }
+        },
+        "fanucRotaryUnwind": {
+          "label": "09e2b268",
+          "options": {
+            "none": "4590288e",
+            "g92": "d50b033b",
+            "g28": "346fe9da"
+          }
+        },
+        "winpcProgramName": {
+          "label": "dba9900b"
+        },
+        "winpcFeedUnit": {
+          "label": "2a12cb72",
+          "options": {
+            "mmmin": "b5edb68d",
+            "mms": "163f04b8"
+          }
+        },
+        "winpcAuxOutput": {
+          "label": "4a0738bd",
+          "options": {
+            "70": "209abba7",
+            "71": "8a51e164",
+            "72": "c1e5d0f9",
+            "73": "7efc02de",
+            "none": "1fff8c8e"
+          }
+        },
+        "patternType": {
+          "label": "13954a96",
+          "options": {
+            "grid": "fe049d8c",
+            "hex": "013a9d51",
+            "radial": "e55587ca",
+            "linear": "36d87d88"
+          }
+        },
+        "patternRows": {
+          "label": "a9da4ded"
+        },
+        "patternCols": {
+          "label": "856d8633"
+        },
+        "patternSpacingX": {
+          "label": "7a394a39"
+        },
+        "patternSpacingY": {
+          "label": "793948a6"
+        },
+        "patternCount": {
+          "label": "cf403a87"
+        },
+        "patternRadius": {
+          "label": "e93b0bfe"
+        },
+        "patternStartAngle": {
+          "label": "32c602e7"
+        },
+        "patternEndAngle": {
+          "label": "e274939e"
+        },
+        "patternRotateInstances": {
+          "label": "026b37bb"
+        },
+        "patternLinearAngle": {
+          "label": "a4cf4596"
+        },
+        "patternMirror": {
+          "label": "9436a8db",
+          "options": {
+            "none": "41919d2a",
+            "horizontal": "93c5bb78",
+            "vertical": "fdef3d92",
+            "both": "aa5eb118"
+          }
+        },
+        "rapids": {
+          "label": "9b71b97f"
+        },
+        "feeds": {
+          "label": "66b4d634"
+        },
+        "plunges": {
+          "label": "447cf250"
+        },
+        "arcsCw": {
+          "label": "0341f28d"
+        },
+        "arcsCcw": {
+          "label": "5af39611"
+        },
+        "cycles": {
+          "label": "84becfe7"
+        },
+        "machineMoves": {
+          "label": "ef62b799"
+        },
+        "maxFeed": {
+          "label": "69a389fa",
+          "help": "c81525cd"
+        },
+        "acceleration": {
+          "label": "946f809c",
+          "help": "a94f58c7"
+        },
+        "junctionDeviation": {
+          "label": "5503e617",
+          "help": "bb48f546"
+        },
+        "lookahead": {
+          "label": "7c19cb47",
+          "help": "5fa4eab2"
+        },
+        "dwellUnit": {
+          "label": "27146918",
+          "help": "5d8c2d33",
+          "options": {
+            "s": "045869b5",
+            "ms": "8b0cddb2"
+          }
+        },
+        "rotaryAxisZ": {
+          "label": "f738dc0e",
+          "help": "fef77d7c"
+        },
+        "rotaryAxisOffset": {
+          "label": "d5950428",
+          "help": "176ea18f"
+        },
+        "stockMinX": {
+          "label": "5350ce05",
+          "help": "26b327b6"
+        },
+        "stockMaxX": {
+          "label": "874ca2b3",
+          "help": "9ec36e84"
+        },
+        "stockMinY": {
+          "label": "5250cc72",
+          "help": "124c882b"
+        },
+        "stockMaxY": {
+          "label": "864ca120",
+          "help": "f506c699"
+        },
+        "stockMinZ": {
+          "label": "5150cadf",
+          "help": "1af05dc8"
+        },
+        "stockMaxZ": {
+          "label": "e9b2bcf6",
+          "help": "7438b119"
+        },
+        "stockMode": {
+          "label": "356c8de9",
+          "help": "8d0f7e52",
+          "options": {
+            "off": "6ca8d34d",
+            "ghost": "e79ea42b",
+            "solid": "d0a4eb5f"
+          }
+        },
+        "stockMaterial": {
+          "label": "44cf1457",
+          "help": "88c34e97",
+          "options": {
+            "auto": "5b0c609f",
+            "plain": "381d059c",
+            "pcb": "8fd6a0f5",
+            "wood": "68a9cd1d",
+            "aluminium": "dff57809"
+          }
+        },
+        "stockDetail": {
+          "label": "11d80073",
+          "help": "98a6a977",
+          "options": {
+            "low": "13a6daca",
+            "medium": "4ec8db17",
+            "high": "c76bae64"
+          }
+        }
+      },
+      "units": {
+        "%": "84b21df7",
+        "°": "0fb165c8",
+        "cells": "57c82405",
+        "DPI": "a6a723af",
+        "lines/cm": "25a6ca68",
+        "lines/inch": "fa79fbb0",
+        "points/mm": "10672c96",
+        "mm": "7ef07576",
+        "mm/min": "b5edb68d",
+        "mm/s": "163f04b8",
+        "mm/s²": "0f335bbe",
+        "blocks": "4107881e",
+        "RPM": "9b442e95",
+        "s": "d2b298c1",
+        "steps/mm": "3880a0ea",
+        "x": "c7b28770"
+      },
+      "quantities": {
+        "%": "c4145f3c",
+        "°": "31150ad3",
+        "mm": "fc87c37b",
+        "μm": "04b8672e"
+      },
+      "keys": {
+        "ctrl": "877bec61",
+        "shift": "e21348dc",
+        "delete": "1797bbd3",
+        "escape": "dd857b9d",
+        "home": "6a50f42f",
+        "space": "ec1f5b2e",
+        "end": "fcb987cd"
+      },
+      "tools": {
+        "names": {
+          "flat": "2bd3371d",
+          "ball": "c380b93e",
+          "bull": "678f8170",
+          "corn": "7d1bd306",
+          "drill": "a0ba26c0",
+          "vbit": "0a3d08ac",
+          "taperedBall": "fb502aa7",
+          "withHolder": "c651eae3"
+        },
+        "types": {
+          "flat": "a2a2bdb8",
+          "ball": "063ab115",
+          "bull": "f995adf1",
+          "corn": "3cace433",
+          "drill": "6d21dad1",
+          "vbit": "9b028060",
+          "taperedBall": "0f7a100c"
+        },
+        "validation": {
+          "notLibrary": "fa6e2c1d",
+          "missingId": "4b73c12b",
+          "duplicateId": "e494e0c0",
+          "unknownType": "c5d5a9c4",
+          "name": "9d1bdcad",
+          "missingGeometry": "f9d477b0",
+          "positive": "13fb1c53",
+          "cornerRadius": "a944b486",
+          "vbitAngle": "fecb88f1",
+          "halfAngle": "0f546f1e",
+          "tipWider": "a1b7b143",
+          "effectiveWider": "006c907b",
+          "holderPair": "7c47e8d2",
+          "holderNeeds": "bb7d38a7",
+          "missingCutting": "af5c393c",
+          "operations": "a05ad71d",
+          "toolNumber": "77490593",
+          "toolNumberTaken": "6128428b"
+        }
+      },
+      "devices": {
+        "maturity": {
+          "less-experimental": {
+            "label": "5ffb486d",
+            "note": "9bd1ad19"
+          },
+          "experimental": {
+            "label": "a8f0043a",
+            "note": "9a68dde9"
+          },
+          "very-experimental": {
+            "label": "97fcadb4",
+            "note": "d2029e8d"
+          },
+          "radioactive": {
+            "label": "31b10275",
+            "note": "a16fbdd5"
+          },
+          "custom": {
+            "label": "81acfe2d",
+            "note": "771fce49"
+          }
+        },
+        "inUse": {
+          "device": "8fd8e009",
+          "customDevice": "5d2f74ed",
+          "library": "f54961d8",
+          "customLibrary": "aba85c02"
+        }
+      },
+      "examples": {
+        "exampleSMD1": "a5684f66",
+        "exampleThroughHole1": "56499eab",
+        "line": "ad43a8fe",
+        "calibration": "7b46f5ab",
+        "mesa": "ec960d62",
+        "vcarve-sign": "1a361715",
+        "relief-tile": "4c30c5cd",
+        "rotary-pawn": "03e4ddf4"
+      },
+      "output": {
+        "svg": {
+          "header": "fc5fbcf1",
+          "date": "c1447b8a",
+          "operationCount": "f2fcd20b",
+          "operationEntry": "50d619a5"
+        },
+        "canvas": {
+          "header": "b9fbc737",
+          "view": "cc3e26d6",
+          "wireframe": "8c0b574e",
+          "solid": "d0a4eb5f",
+          "fused": "37c56ceb",
+          "source": "cb8e695d"
+        }
+      },
+      "customFiles": {
+        "kinds": {
+          "theme": "d2f9a07d",
+          "language": "8ec3f552",
+          "setup": "14b4529e",
+          "laserProfile": "17696152",
+          "toolLibrary": "4d9e35a9"
+        },
+        "types": {
+          "string": "91b4236f",
+          "number": "23f9eb3c",
+          "integer": "9e151439",
+          "boolean": "b5316526",
+          "object": "168b0742",
+          "array": "5ab4927d",
+          "null": "5f8e69a5"
+        },
+        "report": {
+          "title": "16271fa4",
+          "summary": "3ebfcacc",
+          "added": "b08e640a",
+          "item": "9536dc9f",
+          "itemReplacing": "0e0b172c",
+          "itemReplaced": "c4411755",
+          "refused": "e560a9ee",
+          "importFailed": "784defb2",
+          "where": {
+            "theme": "27e7fb31",
+            "language": "e48372e5",
+            "setup": "94c4c0b6",
+            "laserProfile": "278e5287",
+            "toolLibrary": "e0640c19"
+          }
+        },
+        "remove": {
+          "tip": "4a0edf81",
+          "title": "c4c41977",
+          "message": "00f30ccc",
+          "done": "2df6337c",
+          "failed": "23fa07cf"
+        },
+        "restore": {
+          "noRules": "24f085f6",
+          "superseded": "eb044d77",
+          "refused": "e66a755d",
+          "failed": "e2d0a812",
+          "fallback": "880f90a9"
+        },
+        "problems": {
+          "tooLarge": "120376aa",
+          "json": "c5da3606",
+          "kindMissing": "1de22ecd",
+          "kind": "5b150a1b",
+          "logic": "3811a8ac",
+          "builtIn": "62f11eac",
+          "labelTaken": "cb966ffa",
+          "registerFailed": "33ce6157",
+          "checkFailed": "d5063b59",
+          "noTools": "52bf5908",
+          "notInApp": "d3f29329",
+          "tools": "e31d884d",
+          "const": "066dbbfd",
+          "enum": "d29b8972",
+          "type": "066dbbfd",
+          "minLength": "86948788",
+          "maxLength": "4bd02138",
+          "pattern": {
+            "default": "d25ec592",
+            "id": "97c3e0ad",
+            "hex": "23996100",
+            "gcode": "7a7b61ce",
+            "fileExtension": "7af21ccb",
+            "mWord": "81917bde"
+          },
+          "placeholder": "0dd38a97",
+          "minimum": "0cc97004",
+          "maximum": "c387adce",
+          "exclusiveMinimum": "42a1909f",
+          "minItems": "db6685ef",
+          "maxItems": "29c1dc66",
+          "uniqueItems": "247869d7",
+          "minProperties": "db6685ef",
+          "required": "d409b487",
+          "unknown": "ab48ab55",
+          "unused": "7fb6c8ad",
+          "byName": {
+            "unknown": "e9e63a6a",
+            "duplicate": "69a18fbb"
+          },
+          "format": {
+            "color": "e982c03f",
+            "cssValue": "51f2bb75",
+            "declaredProperty": "a1091000",
+            "locale": "664d8c17",
+            "localeForm": "d77b1c14",
+            "shippedLocale": "32541413",
+            "listedLocale": "35cb4275"
+          },
+          "reference": {
+            "unavailable": "e8345366",
+            "missing": "8a7924e2",
+            "extra": "e621afb4",
+            "hex": "beb84db1",
+            "colorFunction": "a892b04d"
+          },
+          "language": {
+            "plural": "54f88c5a",
+            "notText": "3026f368",
+            "pluralNoCount": "fa453f56",
+            "tokens": "cc229690",
+            "slots": "863d0657",
+            "empty": "8a17ed48"
+          }
+        },
+        "notes": {
+          "toolLeftOut": "f9e84e5c",
+          "notStored": "2daaf9f7",
+          "missingKeys": "54a0240b",
+          "extraKeys": "591d0506",
+          "pluralForms": "c9b402be"
+        },
+        "rules": {
+          "toolChangeSwap": "70535dc9",
+          "useM6NeedsToolChange": "52c94b24",
+          "pauseNeedsToolChange": "d3a47ec0",
+          "lengthCompNeedsSwap": "12d60508",
+          "rotaryWords": "61643270",
+          "rotaryRouteDefault": "f947df62",
+          "lineNumberRange": "4c07b36d",
+          "lumpingNeedsPalette": "33d093b9",
+          "defaultInOptions": "2efd38a8"
+        }
+      },
+      "apps": {
+        "easytrace5000": {
+          "app": {
+            "title": "0aaf66a1",
+            "toolbar": {
+              "title": "cd1fcd9f"
+            },
+            "sidebars": {
+              "left": "37741a66"
+            }
+          },
+          "modals": {
+            "welcome": {
+              "tagline": "7386f74e",
+              "sibling": "7bced853",
+              "pipelines": {
+                "cnc": {
+                  "title": "deb2a070",
+                  "text": "85fea7dd",
+                  "action": "960d5aee"
+                },
+                "laser": {
+                  "title": "9f7f7822",
+                  "text": "3952df92",
+                  "action": "c8a2ae07"
+                }
+              }
+            },
+            "quickstart": {
+              "subtitle": "d7b8f4e4",
+              "dropIntro": "04b8166d",
+              "hint": "04028bd1"
+            }
+          }
+        },
+        "easyshape5000": {
+          "app": {
+            "title": "dcebde6c",
+            "toolbar": {
+              "title": "1bf89b61"
+            },
+            "sidebars": {
+              "left": "d415cba8"
+            }
+          },
+          "modals": {
+            "welcome": {
+              "tagline": "26c6de84",
+              "sibling": "34eac8f2",
+              "pipelines": {
+                "cnc": {
+                  "title": "a01233cb",
+                  "text": "e85dc699",
+                  "action": "a59402ca"
+                },
+                "3d": {
+                  "title": "6a41f44e",
+                  "text": "568f5cf5",
+                  "action": "c396709b"
+                }
+              }
+            },
+            "quickstart": {
+              "subtitle": "ce6bc906",
+              "dropIntro": "154de303",
+              "hint": "83cae0dd"
+            }
+          }
+        },
+        "easyview5000": {
+          "app": {
+            "title": "278904c2",
+            "toolbar": {
+              "title": "3cf2b5b5",
+              "openFiles": "db226fb1"
+            },
+            "sidebars": {
+              "left": "c369fab4"
+            },
+            "skipToCanvas": "c21aa6c7"
+          },
+          "status": {
+            "ready": "39d48ee3",
+            "logHintViz": "7a8d527b"
+          },
+          "modals": {
+            "welcome": {
+              "tagline": "4792d9db",
+              "sibling": "fde17121",
+              "intro": "67aae5b3",
+              "program": "39052491",
+              "programAria": "ec146146",
+              "paste": "4e0e0ebb",
+              "pasteAria": "3a316152"
+            },
+            "help": {
+              "title": "17c933d2",
+              "a11y": {
+                "tree": "391f515c"
+              }
+            }
+          },
+          "panels": {
+            "stock": {
+              "fit": "71f4a1d8",
+              "fitTip": "74ac82fa"
+            }
+          },
+          "params": {
+            "rotaryRoute": {
+              "help": "9b0cd020"
+            },
+            "rotaryAxis": {
+              "help": "82b03786"
+            },
+            "rotaryBlankDiameter": {
+              "help": "e8aeade9"
+            }
+          }
         }
       }
     }

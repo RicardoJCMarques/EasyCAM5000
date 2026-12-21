@@ -1,0 +1,81 @@
+{
+  "_projectInfo": {
+    "file": "export/processors/tinyg.json",
+    "description": "Post-processor setup: Synthetos TinyG",
+    "author": "Eltryus - Ricardo Marques",
+    "see": "https://github.com/RicardoJCMarques/EasyCAM5000",
+    "license": "AGPL-3.0-or-later",
+    "copyright": "Copyright (C) 2025-2026 Eltryus - Ricardo Marques"
+  },
+  "_readme": [
+    "TinyG v8 (8-bit) setup. Shares Synthetos RS-274 logic (<=120 deg arc splitting, modal safe-start, G4 P0 suppression) with g2core.",
+    "toolLengthComp is ['none'] (TinyG v8 lacks G43 table offsets) and rotary.inverseTime is false (TinyG v8 has a documented G93 bug; keeps rotary moves in G94)."
+  ],
+  "meta": {
+    "kind": "setup"
+  },
+  "id": "tinyg",
+  "label": "TinyG",
+  "logic": "g2core",
+  "maturity": "very-experimental",
+  "flags": {
+    "fileExtension": ".nc",
+    "commentStyle": "parenthesis",
+    "supportsComments": true,
+    "supportsUnits": true,
+    "supportsCoolant": true,
+    "supportsLineNumbers": true,
+    "lineNumberMax": 99999,
+    "modalCommands": true,
+    "coordinateDecimals": 4,
+    "rotaryDecimals": 3,
+    "feedDecimals": 0,
+    "spindleDecimals": 0,
+    "maxSpindleSpeed": 24000,
+    "spindle": {
+      "on": "M3",
+      "off": "M5",
+      "scale": null
+    },
+    "dwellUnit": "s",
+    "dwellWord": "P",
+    "supportsArcCommands": true,
+    "arcFormat": "IJ",
+    "supportsCannedCycles": false,
+    "supportsToolChange": true,
+    "useM6": true,
+    "initialToolUsesM6": false,
+    "emitsInitialTool": true,
+    "pauseAfterToolChange": true,
+    "toolLengthComp": [
+      "none"
+    ],
+    "supportsAbsoluteZ": false,
+    "toolNumberMax": 31,
+    "toolTableMax": null,
+    "rotary": {
+      "routes": [
+        "a-word",
+        "wrapped-linear",
+        "a-linear"
+      ],
+      "axisWords": [
+        "A",
+        "B"
+      ],
+      "inverseTime": false,
+      "maxInverseTime": 9999.99,
+      "continuous": true
+    }
+  },
+  "defaults": {
+    "startCode": "",
+    "endCode": "M5\nG0 Z{safeZ}\nG0 X0 Y0\nM30",
+    "toolLengthCompMode": "none",
+    "rotaryRoute": "a-word",
+    "indexDwell": 0,
+    "lineNumbers": false,
+    "lineNumberStep": 10
+  },
+  "locks": {}
+}

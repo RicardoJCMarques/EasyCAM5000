@@ -145,7 +145,6 @@
       record.metadata = {
         ...record.metadata,
         strategy: 'offset',
-        isStencil: true,
         isKnife: !isRouter,
         toolDiameter: settings.toolDiameter || 0,
         cornerRadius: this._stencil.radius,

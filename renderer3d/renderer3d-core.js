@@ -26,18 +26,35 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import * as THREE from "three/webgpu";
-import { ToolpathLayer3D } from "./renderer3d-toolpath.js";
-import { StockLayer3D } from "./renderer3d-stock.js";
-// import { Simulator3D } from "./renderer3d-simulator.js";
-import { GeometryLayer3D } from "./renderer3d-geometry.js";
-import { Orbit3DTool } from "./renderer3d-orbit-tool.js";
-import { OrientationCue3D } from "./renderer3d-orientation.js";
-import { TransformCue3D } from './renderer3d-transform-cue.js';
-import { WorkholdingLayer3D } from './renderer3d-workholding.js';
+import * as THREE from 'three/webgpu';
+import { Orbit3DTool } from './renderer3d-orbit-tool.js';
+import { OrientationCue3D } from './renderer3d-orientation.js';
 
 // Machine coordinates are Z-up. Must be set before cameras/controls exist.
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+
+// The layers an app can build, under the field the view keeps each one in. Only the modules of
+// the layers an app lists load. The orientation cue belongs to the view and is always built.
+// A layer takes the view in its constructor and adds its own group to contentGroup. The view
+// calls whichever of these a layer has: setOptions(options), setColors(options), reach(),
+// pick(cssX, cssY), attachSimulation(session), showPosition(position), setHighlight(range).
+// Anything else is the layer's own, called by the app through the view's field.
+const LAYERS = {
+  toolpaths: () => import('./renderer3d-toolpath.js').then(m => m.ToolpathLayer3D),
+  stock: () => import('./renderer3d-stock.js').then(m => m.StockLayer3D),
+  workholding: () => import('./renderer3d-workholding.js').then(m => m.WorkholdingLayer3D),
+  geometry: () => import('./renderer3d-geometry.js').then(m => m.GeometryLayer3D),
+  transformCue: () => import('./renderer3d-transform-cue.js').then(m => m.TransformCue3D),
+  program: () => import('./renderer3d-program.js').then(m => m.ProgramLayer3D)
+};
+const DEPTH_MARGIN = 1.05;
+// The near plane stays at least this share of the orbit radius ahead of the camera
+const NEAR_SHARE = 0.002;
+const MAX_PIXEL_RATIO = 2; // drawing-buffer pixels per CSS pixel, at most: denser screens cost fill rate the eye barely sees
+// See-through stock, the CAM layers' box and blank and the viewer's carved surface alike: its
+// opacity, and its draw order after the paths, its edges one step after it
+export const STOCK_OPACITY = 0.2;
+export const STOCK_ORDER = 10;
 
 export class Renderer3D {
   /**
@@ -46,16 +63,18 @@ export class Renderer3D {
    * container is visible and populated.
    */
   static async mount(container, options) {
-    const r = new Renderer3D(container, options);
+    // `this`: a subclass mounts as itself
+    const r = new this(container, options);
     await r.init();
     return r;
   }
 
   /**
    * @param {HTMLElement} container - sized by layout; the canvas fills it
-   * @param {Object} options - the theme palette (every colour key, from
-   * CamController.buildRenderer3DOptions), plus onDeviceLost(info),
-   * called once when the WebGPU device or WebGL context is lost
+   * @param {Object} options - layers, the layer names to build (the profile's
+   *  ui.layers3d), and onDeviceLost(info), called once when the WebGPU device
+   *  or WebGL context is lost. Colours come from readThemeColors; an option
+   *  of the same name overrides one.
    */
   constructor(container, options) {
     this.container = container;
@@ -65,6 +84,7 @@ export class Renderer3D {
       fillIntensity: cfg.fillIntensity,
       gridSize: cfg.gridSize,
       gridDivisions: cfg.gridDivisions,
+      ...Renderer3D.readThemeColors(),
       ...options
     };
     this.renderer = null;
@@ -81,11 +101,13 @@ export class Renderer3D {
     this.orientation = null;
     this.transformCue = null;
     this.workholding = null;
+    this.program = null;
     this.radialGridZ = null; // the radial scene's ground grid height, null for none - see setRadialGrid
     this.axes = null;
     this.frameAxis = null;
     this.axisLine = null;
-    this.simulator = null;
+    // The built layers by name, in build order
+    this.layers = new Map();
     this.toolController = null;
     this.input = null;
     this.orbitTool = null;
@@ -93,12 +115,16 @@ export class Renderer3D {
     this._width = 0; // CSS px the drawing buffer is sized to
     this._height = 0;
     this._pixelRatio = 0;
+    this._containerWidth = null; // CSS px the ResizeObserver last read; null until the first read
+    this._containerHeight = null;
     this._active = false;
     this._needsRender = false;
     this._deviceLost = false;
     this._animTick = null;
     this._lastTime = null;
     this._onFrame = (time) => this._frame(time);
+    this._fitSphere = new THREE.Sphere();
+    this._extraSphere = new THREE.Sphere();
   }
 
   async init() {
@@ -118,9 +144,13 @@ export class Renderer3D {
     // a dark bounce under a dark surface colour reads as heavy shadow.
     this.hemi = new THREE.HemisphereLight(this.options.skyColor, this.options.groundColor, this.options.fillIntensity);
     this.scene.add(this.hemi);
+    // The key light rides with the camera, above and to the right of it, so whichever side the
+    // view turns to is lit and modelled the same way
     this.dir = new THREE.DirectionalLight(this.options.skyColor, this.options.keyIntensity);
-    this.dir.position.set(150, -100, 300);
-    this.scene.add(this.dir);
+    this.dir.position.set(1, 1.5, 0.5);
+    this.dir.target.position.set(0, 0, -1);
+    this.camera.add(this.dir, this.dir.target);
+    this.scene.add(this.camera);
 
     // Ground grid: GridHelper lies in XZ by default → rotate into XY (Z-up)
     this.grid = this.buildGrid();
@@ -133,14 +163,19 @@ export class Renderer3D {
     this.contentGroup.name = 'content';
     this.scene.add(this.contentGroup);
 
-    // Sub-layers
-    this.toolpaths = new ToolpathLayer3D(this);
-    this.stock = new StockLayer3D(this);
-    this.workholding = new WorkholdingLayer3D(this);
-    // this.simulator = new Simulator3D(this);
-    this.geometry = new GeometryLayer3D(this);
+    // Sub-layers: the ones the app lists, each on its field and in `layers`
+    if (!Array.isArray(this.options.layers)) throw new Error('[Renderer3D] options.layers names the layers to build');
+    const names = this.options.layers;
+    for (const name of names) {
+      if (!LAYERS[name]) throw new Error(`[Renderer3D] Unknown layer '${name}'`);
+    }
+    const classes = await Promise.all(names.map(name => LAYERS[name]()));
+    names.forEach((name, i) => {
+      const layer = new classes[i](this);
+      this[name] = layer;
+      this.layers.set(name, layer);
+    });
     this.orientation = new OrientationCue3D(this);
-    this.transformCue = new TransformCue3D(this);
 
     const renderer = new THREE.WebGPURenderer({
       antialias: cfg.antialias,
@@ -151,7 +186,7 @@ export class Renderer3D {
 
     // pixel ratio and size before init, so the canvas context is
     // configured at its real size.
-    this._syncSize();
+    this._syncSize(true);
     try {
       await renderer.init();
     } catch (err) {
@@ -174,10 +209,11 @@ export class Renderer3D {
     };
 
     this.container.appendChild(renderer.domElement);
-
-    // Size changes only mark the view dirty; _frame applies them
-    // before drawing.
+    // Size changes mark the view dirty and keep the size the layout gave: _frame applies it
+    // before drawing without asking the layout itself
     new ResizeObserver(() => {
+      this._containerWidth = this.container.clientWidth;
+      this._containerHeight = this.container.clientHeight;
       if (this._active) this._needsRender = true;
     }).observe(this.container);
 
@@ -211,43 +247,98 @@ export class Renderer3D {
   }
 
   /**
-   * Re-theme in place. Merges over the live options, resets what this class
-   * owns (background, grid, frame line, orientation cue) and leaves the
-   * sub-layers to the caller's refresh - CamController.refresh3D re-pushes
-   * stock, layers and plans, so every material that reads core.options is
-   * rebuilt from the new palette.
+   * Display flags, the viz panel's: merged over the live options and handed to each
+   * sub-layer. Colours change only through updateThemeColors.
    */
   setOptions(options = {}) {
     for (const [k, v] of Object.entries(options)) {
       if (v !== undefined) this.options[k] = v;
     }
-    if (this.scene) this.scene.background = new THREE.Color(this.options.background);
-    if (this.hemi) {
-      this.hemi.color.set(this.options.skyColor);
-      this.hemi.groundColor.set(this.options.groundColor);
-      this.hemi.intensity = this.options.fillIntensity;
+    if (this.grid && options.showGrid !== undefined) this.buildFrame();
+    for (const layer of this.layers.values()) {
+      layer.setOptions?.(this.options);
     }
-    if (this.dir) {
-      this.dir.color.set(this.options.skyColor);
-      this.dir.intensity = this.options.keyIntensity;
+    this.requestRender();
+  }
+
+  /** The ground grid's span (mm) and cell count; a change rebuilds it. */
+  setGrid(size, divisions) {
+    if (size === this.options.gridSize && divisions === this.options.gridDivisions) return;
+    this.options.gridSize = size;
+    this.options.gridDivisions = divisions;
+    if (!this.grid) return;
+    this.rebuildGrid();
+    this.requestRender();
+  }
+
+  rebuildGrid() {
+    this.scene.remove(this.grid);
+    this.grid.geometry?.dispose?.();
+    const m = this.grid.material;
+    Array.isArray(m) ? m.forEach(x => x.dispose?.()) : m?.dispose?.();
+    this.grid = this.buildGrid();
+    this.scene.add(this.grid);
+    this.buildFrame();
+  }
+
+  /**
+   * The 3D palette from the --color-render3d-* custom properties, the way
+   * RendererCore.updateThemeColors reads the 2D one. Names are kebab-case
+   * end to end (theme.css is generated by sync-theme.js). A property that
+   * reads empty is left out, so the current value stays.
+   */
+  static readThemeColors() {
+    const style = getComputedStyle(document.documentElement);
+    const names = {
+      background: 'background',
+      skyColor: 'sky',
+      groundColor: 'ground',
+      gridColor: 'grid',
+      gridCenterColor: 'grid-center',
+      rapidColor: 'rapid',
+      cutColorShallow: 'cut-shallow',
+      cutColorDeep: 'cut-deep',
+      stockColor: 'stock',
+      surfaceColor: 'surface',
+      axisXColor: 'axis-x',
+      axisYColor: 'axis-y',
+      axisZColor: 'axis-z',
+      workholdingColor: 'workholding',
+      toolColor: 'tool',
+      moveSelectionColor: 'move-selection'
+    };
+    const colors = {};
+    for (const [key, name] of Object.entries(names)) {
+      const value = style.getPropertyValue(`--color-render3d-${name}`).trim();
+      if (value) colors[key] = value;
     }
-    if (this.grid) {
-      this.scene.remove(this.grid);
-      this.grid.geometry?.dispose?.();
-      const m = this.grid.material;
-      Array.isArray(m) ? m.forEach(x => x.dispose?.()) : m?.dispose?.();
-      this.grid = this.buildGrid();
-      this.scene.add(this.grid);
-      this.buildFrame();
-    }
-    this.axes?.setColors(this.options.axisXColor, this.options.axisYColor, this.options.axisZColor);
-    this.orientation?.build();
+    return colors;
+  }
+
+  /**
+   * Re-reads the theme palette once and applies it: what this class owns (background, lights,
+   * grid, frame line, axes, cues), then each sub-layer's setColors. Layers that bake colours
+   * into what they build are rebuilt by the app's on3DThemeChanged (CamController.refresh3D).
+   */
+  updateThemeColors() {
+    if (!this.scene) return;
+    const o = Object.assign(this.options, Renderer3D.readThemeColors());
+    this.scene.background = new THREE.Color(o.background);
+    this.hemi.color.set(o.skyColor);
+    this.hemi.groundColor.set(o.groundColor);
+    this.dir.color.set(o.skyColor);
+    this.rebuildGrid();
+    this.axes.setColors(o.axisXColor, o.axisYColor, o.axisZColor);
+    this.orientation.build();
     this.transformCue?.refresh();
+    for (const layer of this.layers.values()) {
+      layer.setColors?.(o);
+    }
     this.requestRender();
   }
 
   fitToContent() {
-    this._syncSize();
+    this._syncSize(true);
     this.contentGroup.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(this.contentGroup);
     if (box.isEmpty()) return;
@@ -317,6 +408,47 @@ export class Renderer3D {
   }
 
   /**
+   * Near and far planes that hold the scene wherever the camera is: what
+   * the layers report they reach, the ground grid and the radial frame's
+   * axis line. Without a layer that reports its reach, the planes stay as
+   * the orbit tool and fitToContent set them.
+   */
+  fitDepth() {
+    const camera = this.camera;
+    if (!camera || !this.layers) return;
+    const sphere = this._fitSphere;
+    let hasSphere = false;
+    for (const layer of this.layers.values()) {
+      const reach = layer.reach?.();
+      if (!reach) continue;
+      if (hasSphere) {
+        sphere.union(reach);
+      } else {
+        sphere.copy(reach);
+        hasSphere = true;
+      }
+    }
+    if (!hasSphere) return;
+    if (this.grid?.visible) {
+      this._extraSphere.set(this.grid.position, this.options.gridSize * Math.SQRT1_2);
+      sphere.union(this._extraSphere);
+    }
+    if (this.frameAxis !== null) {
+      this._extraSphere.center.set(0, 0, 0);
+      this._extraSphere.radius = this.options.gridSize;
+      sphere.union(this._extraSphere);
+    }
+    const distance = camera.position.distanceTo(sphere.center);
+    const far = (distance + sphere.radius) * DEPTH_MARGIN;
+    const looking = this.orbitTool?.radius ?? distance;
+    const near = Math.max(distance - sphere.radius * DEPTH_MARGIN, looking * NEAR_SHARE);
+    if (near === camera.near && far === camera.far) return;
+    camera.near = near;
+    camera.far = far;
+    camera.updateProjectionMatrix();
+  }
+
+  /**
    * The scene's frame: null is the Cartesian one (ground grid, cube cue), 'x' | 'y'
    * the radial one about that machine axis through the origin (axis line, cylinder
    * cue). The content moves between frames, so a change frames it again.
@@ -345,7 +477,7 @@ export class Renderer3D {
       this.axisLine = null;
     }
     const gridZ = this.frameAxis === null ? 0 : this.radialGridZ;
-    this.grid.visible = gridZ !== null;
+    this.grid.visible = gridZ !== null && this.options.showGrid !== false;
     this.grid.position.z = gridZ ?? 0;
     if (this.frameAxis === null) return;
     const h = this.options.gridSize;
@@ -382,6 +514,39 @@ export class Renderer3D {
   }
 
   /**
+   * The simulation session the layers that draw one read from.
+   * @param {?SimulationSession} session
+   */
+  attachSimulation(session) {
+    for (const layer of this.layers.values()) layer.attachSimulation?.(session);
+    this.requestRender();
+  }
+
+  /**
+   * A playback position, for the layers that show one.
+   * @param {?Object} position - SimulationSession.position; null or stopped shows the whole program
+   */
+  showPosition(position) {
+    for (const layer of this.layers.values()) layer.showPosition?.(position);
+    this.requestRender();
+  }
+
+  /** @param {?{first: number, end: number}} range - moves drawn in the selection colour; null clears them */
+  setHighlight(range) {
+    for (const layer of this.layers.values()) layer.setHighlight?.(range);
+    this.requestRender();
+  }
+
+  /** The first hit a layer reports at a CSS point, or null. */
+  pick(cssX, cssY) {
+    for (const layer of this.layers.values()) {
+      const hit = layer.pick?.(cssX, cssY);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  /**
    * Starts or stops the frame loop. Called by the owner when the view is
    * shown or hidden: a hidden canvas is neither resized nor drawn.
    */
@@ -410,12 +575,18 @@ export class Renderer3D {
    * container has no size, keeping the last buffer. Writes only on a real
    * change: every canvas size write discards the current WebGPU texture
    * and three's canvas attachments.
+   * @param {boolean} [measure] - read the container now; frames take the size the
+   *  ResizeObserver last read, so a frame never forces a layout
    */
-  _syncSize() {
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
+  _syncSize(measure = false) {
+    if (measure || this._containerWidth === null) {
+      this._containerWidth = this.container.clientWidth;
+      this._containerHeight = this.container.clientHeight;
+    }
+    const w = this._containerWidth;
+    const h = this._containerHeight;
     if (w === 0 || h === 0) return false;
-    const pixelRatio = window.devicePixelRatio;
+    const pixelRatio = Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO);
     if (w === this._width && h === this._height && pixelRatio === this._pixelRatio) return true;
     this._width = w;
     this._height = h;
@@ -438,12 +609,13 @@ export class Renderer3D {
     }
     if (!this._needsRender || !this._syncSize()) return;
     this._needsRender = false;
+    this.fitDepth();
     this.renderer.render(this.scene, this.camera);
     this.orientation.render(this.renderer, this._width, this._height);
+    for (const layer of this.layers.values()) {
+      layer.drawn?.();
+    }
   }
-
-  // Simulator playback ticks inside the same loop until stopAnimation;
-  // static viewing only draws when something marked the scene dirty.
 
   startAnimation(tick) {
     this._animTick = tick;
@@ -505,10 +677,8 @@ export class Renderer3D {
   }
 
   debug(message, data = null) {
-    if (!window.CAMConfig.defaults.debug.enabled) return;
-    if (data !== null) console.log(`[Renderer3D] ${message}`, data);
-    else console.log(`[Renderer3D] ${message}`);
-  }
+      DebugLog.log('Renderer3D', message, data);
+    }
 }
 
 window.Renderer3D = Renderer3D;

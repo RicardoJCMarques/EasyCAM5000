@@ -15,8 +15,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>EasyCAM5000 - Free Browser-Based CAM Tools</title>
 
-  <meta name="description" content="Free, open-source, client-side CAM software for makers. Featuring EasyTrace5000 for PCB fabrication and EasyShape5000 for 2.5D, 3D and 4th-axis CNC routing.">
-  <meta name="keywords" content="CAM Suite, PCB CAM, CNC Router software, browser CAM tool, open source CAM, G-code generator">
+  <meta name="description" content="Free, open-source, client-side CAM software for makers: EasyTrace5000 for PCBs, EasyShape5000 for 2.5D to 4th-axis CNC routing and EasyView5000 to simulate G-code.">
+  <meta name="keywords" content="CAM Suite, PCB CAM, CNC Router software, browser CAM tool, open source CAM, G-code generator, G-code viewer, G-code simulator">
   <meta name="author" content="Eltryus">
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#1a1a1a">
@@ -27,7 +27,7 @@
   <meta property="og:url" content="https://cam.eltryus.design/">
   <meta property="og:title" content="EasyCAM5000 - Free Browser-Based CAM Tools">
   <meta property="og:site_name" content="EasyCAM5000">
-  <meta property="og:description" content="Free, open-source, client-side CAM software for makers. Featuring EasyTrace5000 for PCB fabrication and EasyShape5000 for 2.5D, 3D and 4th-axis CNC routing.">
+  <meta property="og:description" content="Free, open-source, client-side CAM software for makers: EasyTrace5000 for PCBs, EasyShape5000 for 2.5D to 4th-axis CNC routing and EasyView5000 to simulate G-code.">
   <meta property="og:image" content="https://cam.eltryus.design/images/social-trace.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -39,7 +39,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="images/favicon/apple-touch-icon.png">
   <link rel="manifest" href="images/favicon/site.webmanifest">
 
-  <link rel="preload" as="image" href="images/EasyTrace5000_workspace.webp" type="image/webp" fetchpriority="high">
+  <link rel="preload" as="image" href="images/EasyTrace5000.webp" type="image/webp" fetchpriority="high">
 
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/components.css">
@@ -90,7 +90,7 @@
         "applicationCategory": "DesignApplication",
         "applicationSubCategory": "CAM Software",
         "operatingSystem": "Any (Browser-based)",
-        "browserRequirements": "Requires JavaScript and WebAssembly support",
+        "browserRequirements": "Requires JavaScript, WebGPU or WebGL 2 and WebAssembly support",
         "isAccessibleForFree": true,
         "offers": {
           "@type": "Offer",
@@ -99,7 +99,7 @@
           "availability": "https://schema.org/InStock"
         },
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
-        "description": "Free, open-source, client-side CAM software for makers. Featuring EasyTrace5000 for PCB fabrication and EasyShape5000 for 2.5D, 3D and 4th-axis CNC routing.",
+        "description": "Free, open-source, client-side CAM software for makers: EasyTrace5000 for PCBs, EasyShape5000 for 2.5D to 4th-axis CNC routing and EasyView5000 to simulate G-code.",
         "author": { "@id": "https://www.eltryus.design/#organization" },
         "publisher": { "@id": "https://www.eltryus.design/#organization" },
         "sameAs": [
@@ -107,7 +107,8 @@
         ],
         "hasPart": [
           { "@id": "https://cam.eltryus.design/easytrace5000/#app" },
-          { "@id": "https://cam.eltryus.design/easyshape5000/#app" }
+          { "@id": "https://cam.eltryus.design/easyshape5000/#app" },
+          { "@id": "https://cam.eltryus.design/easyview5000/#app" }
         ],
         "screenshot": {
           "@type": "ImageObject",
@@ -129,6 +130,14 @@
         "name": "EasyShape5000",
         "url": "https://cam.eltryus.design/easyshape5000/",
         "description": "Browser-based CAM for CNC routers. SVG and STL to G-code with profile, pocket, drill, engrave, V-carve, relief and 4th-axis rotary.",
+        "isPartOf": { "@id": "https://cam.eltryus.design/#suite" }
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://cam.eltryus.design/easyview5000/#app",
+        "name": "EasyView5000",
+        "url": "https://cam.eltryus.design/easyview5000/",
+        "description": "Browser-based G-code viewer and simulator. Plays a program from any CAM back in 3D, with run time and the material each tool removes.",
         "isPartOf": { "@id": "https://cam.eltryus.design/#suite" }
       },
       {
@@ -157,6 +166,8 @@
       <a href="easyshape5000/" draggable="false">EasyShape5000</a>
       <a href="easyshape5000/doc/" draggable="false" aria-label="EasyShape5000 Docs">Docs</a>
       <span class="separator" aria-hidden="true"></span>
+      <a href="easyview5000/" draggable="false">EasyView5000</a>
+      <span class="separator" aria-hidden="true"></span>
       <a href="https://github.com/RicardoJCMarques/EasyCAM5000" target="_blank" draggable="false" aria-label="GitHub Repository (opens in a new tab)">GitHub</a>
       <button id="theme-toggle" class="btn btn--icon" title="Toggle Theme" aria-label="Toggle Theme">
         <svg class="cam-icon" width="16" height="16"><use href="#icon-sun"></use></svg>
@@ -171,7 +182,7 @@
         <p class="tagline">Free, open-source manufacturing software that runs entirely in your browser. From PCB isolation routing to 4th-axis woodworking. Zero installations, definitely no accounts or cloud.</p>
       </section>
       <section id="suite-tools">
-        <div class="pipeline-grid" style="margin-top: -2rem; margin-bottom: 4rem;">
+        <div class="pipeline-grid" style="margin-top: -2rem; margin-bottom: var(--spacing-xl);">
           <a href="easytrace5000/" class="pipeline-card pipeline-card--stable" draggable="false" aria-label="Launch EasyTrace5000 Workspace">
             <h2>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -186,7 +197,7 @@
             <p>A PCB CAM tool. Converts Gerber, Excellon and SVG into CNC G-code, or into laser-ready SVG/PNG for copper ablation and paste stencils. Client-side replacement for FlatCAM.</p>
             <span class="btn btn--primary btn--block" aria-hidden="true">Launch EasyTrace5000 Workspace</span>
           </a>
-          <a href="easyshape5000/" class="pipeline-card pipeline-card--dev" draggable="false" aria-label="Launch EasyShape5000 Workspace">
+          <a href="easyshape5000/" class="pipeline-card pipeline-card--stable" draggable="false" aria-label="Launch EasyShape5000 Workspace">
             <h2>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                 <path d="M20 14.66V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5.34"></path>
@@ -195,16 +206,45 @@
               EasyShape5000
               <span class="doc-badge doc-badge--stable">Live</span>
             </h2>
-            <p>A CNC router CAM tool for SVG and STL. Profile, pocket, drill and engrave, plus V-carving, 3D relief and 4th-axis rotary with a 3D toolpath view. Client-side replacement for Easel.</p>
+            <p>A CNC router CAM tool for SVG and STL. Profile, pocket, drill and engrave, plus V-carving, 3D relief and 4th-axis rotary with a 3D toolpath view. An Alternative for Easel.</p>
             <span class="btn btn--primary btn--block" aria-hidden="true">Launch EasyShape5000 Workspace</span>
           </a>
         </div>
+
+        <div class="pipeline-grid" style="margin-bottom: 4rem;">
+          <a href="easyview5000/" class="pipeline-card pipeline-card--dev" draggable="false" aria-label="Launch EasyView5000 Workspace">
+            <h2>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                <polygon points="10 7 15 10 10 13 10 7"></polygon>
+                <line x1="8" y1="21" x2="16" y2="21"></line>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+              </svg>
+              EasyView5000
+              <span class="doc-badge doc-badge--dev">Beta</span>
+            </h2>
+            <p>A G-code viewer and simulator. Plays a CNC program from any CAM back move by move in 3D, with arcs, canned cycles and rotary moves, and shows the material each tool removes.</p>
+            <span class="btn btn--primary btn--block" aria-hidden="true">Launch EasyView5000 Workspace</span>
+          </a>
+          <div class="pipeline-card pipeline-card--dev" style="pointer-events: none;">
+            <h2>
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M6.34 17.66A8 8 0 1 0 6.34 6.34"></path>
+                <polyline points="6.34 1.4 6.34 6.34 11.28 6.34"></polyline>
+                <rect x="9.5" y="9.5" width="5" height="5" rx="1" ry="1"></rect>
+              </svg>
+              EasyReverse5000
+              <span class="doc-badge">Coming Soon</span>
+            </h2>
+            <p>A reverse-engineering tool to get rough geometry back for G-code.</p>
+          </div>
+        </div>
       </section>
       <section id="about-trace">
-          <h2>EasyTrace5000 PCB CAM Tool</h2>
+          <h2>EasyTrace5000: PCB CAM Tool</h2>
         <p>EasyTrace5000 is a free, open-source CAM tool purpose-built for PCB prototyping. It takes the standard fabrication files your EDA software exports - Gerber RS-274X copper layers, Excellon drill files, and SVG outlines - and generates what your machine needs to make the board.</p>
         <figure>
-          <img src="images/EasyTrace5000_workspace.webp" width="1152" height="648" alt="The EasyTrace5000 workspace with a loaded Gerber file and generated isolation toolpaths">
+          <img src="images/EasyTrace5000.webp" width="1152" height="648" alt="The EasyTrace5000 workspace with a loaded Gerber file and generated isolation toolpaths">
           <figcaption>EasyTrace5000 with a board loaded and isolation offsets generated</figcaption>
         </figure>
         <p>Five operations cover a board start to finish: multi-pass copper isolation, copper clearing, drilling with a per-diameter tool table, board cutout with holding tabs, and solder-paste stencils. You pick the machine per operation, so a single board can have its copper ablated by a laser, its holes and outline milled on a router, and its stencil cut on a drag knife - from one project and one set of files.</p>
@@ -212,39 +252,28 @@
         <p><a href="easytrace5000/doc/" draggable="false">Documentation</a> &middot; <a href="easytrace5000/doc/cnc" draggable="false">CNC guide</a> &middot; <a href="easytrace5000/doc/laser" draggable="false">Laser guide</a> &middot; <a href="easytrace5000/doc/accessibility" draggable="false">Accessibility</a></p>
       </section>
       <section id="about-shape">
-        <h2>EasyShape5000 CNC Router CAM Tool</h2>
+        <h2>EasyShape5000: CNC Router CAM Tool</h2>
         <p>EasyShape5000 is the router side of the suite. Import SVG artwork or an STL mesh, arrange and transform shapes on a scene graph, assign an operation to each one, and export G-code.</p>
         <figure>
-          <img src="images/EasyShape5000_workspace.webp" width="1152" height="648" alt="The EasyShape5000 workspace with a loaded scene and generated toolpaths" loading="lazy">
+          <img src="images/EasyShape5000.webp" width="1152" height="648" alt="The EasyShape5000 workspace with a loaded scene and generated toolpaths" loading="lazy">
           <figcaption>EasyShape5000 with a scene loaded and operations assigned</figcaption>
         </figure>
         <p>Profile cutting with holding tabs, pocket clearing, drilling and centreline engraving handle flat work. V-carving, 3D relief from a mesh and 4th-axis rotary - continuous or indexed 3+1 - handle everything that is not flat, with a 3D view to check the toolpaths before you cut.</p>
         <p>It shares the file parsers, the geometry engine and every post-processor with EasyTrace5000. What differs is the interface and the operation set.</p>
         <p><a href="easyshape5000/doc/" draggable="false">Documentation</a> &middot; <a href="easyshape5000/doc/guide" draggable="false">Workflow guide</a> &middot; <a href="easyshape5000/doc/operations" draggable="false">Operations</a></p>
       </section>
-      <section id="which-one">
-        <h2>Which One Do I Want?</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col"></th>
-              <th scope="col">EasyTrace5000</th>
-              <th scope="col">EasyShape5000</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Input</th><td>Gerber, Excellon, SVG</td><td>SVG, STL</td></tr>
-            <tr><th scope="row">Working model</th><td>one file per operation</td><td>per-shape operation buckets</td></tr>
-            <tr><th scope="row">Transforms</th><td>board level</td><td>per-shape/nested group</td></tr>
-            <tr><th scope="row">Undo / redo</th><td>no</td><td>full history</td></tr>
-            <tr><th scope="row">Machines</th><td>CNC router, laser/drag knife</td><td>CNC router</td></tr>
-            <tr><th scope="row">3D operations</th><td>no</td><td>V-carve, relief, rotary</td></tr>
-            <tr><th scope="row">Output</th><td>G-code, SVG, PNG</td><td>G-code</td></tr>
-          </tbody>
-        </table>
+      <section id="about-view">
+        <h2>EasyView5000: G-code Viewer and Simulator</h2>
+        <p>EasyView5000 plays a G-code program back the way a control runs it. Rapids, feeds, arcs and canned cycles are drawn in 3D and timed with the machine's acceleration, the program lines follow the current move, and the stock shows what each tool cuts away, from a block or a rotary blank.</p>
+        <figure>
+          <img src="images/EasyView5000.webp" width="1152" height="648" alt="The EasyShape5000 workspace with a loaded scene and generated toolpaths" loading="lazy">
+          <figcaption>EasyView5000 simulating a 4th axis figure</figcaption>
+        </figure>
+        <p>It reads programs from any CAM. Programs from EasyTrace5000 and EasyShape5000 carry their tools, stock and rotary setup, so they open ready to simulate; for others, the tools come from the program's comments or the Tool Details table.</p>
+        <p><a href="easyview5000/" draggable="false">Open EasyView5000</a></p>
       </section>
       <section id="features">
-        <h2>What Both Apps Give You</h2>
+        <h2>What Both CAM Apps Give You</h2>
         <div class="feature-grid">
           <div class="feature-card">
             <h3>A staged workflow</h3>
@@ -272,61 +301,9 @@
           </div>
         </div>
       </section>
-      <section id="formats">
-        <h2>Formats In and Out</h2>
-        <p>The suite reads the fabrication files exported by PCB tools like KiCad, EasyEDA, Altium and Eagle, and the vector and mesh formats used by design and modelling software.</p>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Format</th>
-              <th scope="col">Extensions</th>
-              <th scope="col">Used by</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>Gerber</strong> (RS-274X)</td>
-              <td><code>.gbr</code> <code>.ger</code> <code>.gtl</code> <code>.gbl</code> <code>.gbx</code> <code>.gts</code> <code>.gbs</code> <code>.gtp</code> <code>.gbp</code> <code>.gko</code> <code>.gml</code> <code>.gm1</code></td>
-              <td>EasyTrace5000</td>
-            </tr>
-            <tr>
-              <td><strong>Excellon</strong> drill</td>
-              <td><code>.drl</code> <code>.xln</code> <code>.txt</code> <code>.tap</code> <code>.drill</code> <code>.exc</code></td>
-              <td>EasyTrace5000</td>
-            </tr>
-            <tr>
-              <td><strong>SVG</strong></td>
-              <td><code>.svg</code></td>
-              <td>both</td>
-            </tr>
-            <tr>
-              <td><strong>STL</strong> mesh</td>
-              <td><code>.stl</code> (binary and ASCII)</td>
-              <td>EasyShape5000</td>
-            </tr>
-            <tr>
-              <td><strong>G-code</strong> out</td>
-              <td>extension follows the post-processor</td>
-              <td>both</td>
-            </tr>
-            <tr>
-              <td><strong>Vector &amp; raster</strong> out</td>
-              <td><code>.svg</code> hairline, <code>.png</code> up to 4000 DPI</td>
-              <td>EasyTrace5000</td>
-            </tr>
-          </tbody>
-        </table>
-        <p>SVG support covers the full path spec including arcs and Bézier curves, and preserves group hierarchies from Inkscape, Illustrator or Figma. Clones and clip paths are not supported.</p>
-      </section>
-      <section id="posts">
-        <h2>Post-Processors</h2>
-        <p>Ten dialects ship with the suite, shared by both apps:</p>
-        <p>GRBL &middot; grblHAL &middot; UCCNC &middot; Mach3 &middot; LinuxCNC &middot; Fanuc &middot; WinPC-NC &middot; Makera (Carvera) &middot; Marlin &middot; Roland RML</p>
-        <p>Each sets its own file extension, arc format and tool-change dialect.</p>
-      </section>
       <section id="how-it-works">
-        <h2>How It Works</h2>
-        <p>The same three steps in both apps, from design file to machine instructions.</p>
+        <h2>How They Works</h2>
+        <p>The same three steps in both CAM apps, from design file to machine instructions.</p>
         <div class="step-grid">
           <div class="step-card">
             <h3>1 - Load and position</h3>
@@ -341,6 +318,12 @@
             <p>Generate toolpaths, inspect them in 2D or 3D, then order your operations and export - G-code for a router, colour-coded SVG or PNG for a laser or knife.</p>
           </div>
         </div>
+      </section>
+      <section id="posts">
+        <h2>Post-Processors</h2>
+        <p>Twelve dialects ship with the suite, shared by both apps:</p>
+        <p>GRBL &middot; grblHAL &middot; UCCNC &middot; Mach3 &middot; LinuxCNC &middot; Fanuc &middot; WinPC-NC &middot; g2core &middot; TinyG &middot; Makera (Carvera) &middot; Marlin &middot; Roland RML</p>
+        <p>Each sets its own file extension, arc format and tool-change dialect.</p>
       </section>
       <section id="docs">
         <h2>Documentation</h2>
@@ -373,7 +356,7 @@
           <div class="callout callout--warning">
             <h3>Check the output before you rely on it</h3>
             <p>This is hobbyist software written by one person. The post-processors are in use and working, but "controller X, firmware Y" covers a lot of ground - read the first program a new post produces, or run it in the air, before you put it near material.</p>
-            <p>The laser route is in beta; check exported files in your laser software before firing. <a href="https://github.com/RicardoJCMarques/EasyCAM5000/discussions" target="_blank" draggable="false">Reporting what works on your machine</a> is the single most useful contribution anyone can make - what works is as useful to hear as what does not.</p>
+            <p>The laser route, toolchanging and 4th axis are in beta stages; check exported files first. <a href="https://github.com/RicardoJCMarques/EasyCAM5000/discussions" target="_blank" draggable="false">Reporting what works on your machine</a> is the single most useful contribution anyone can make - what works is as useful to hear as what does not.</p>
           </div>
       </section>
       <section id="open-source">
@@ -412,6 +395,7 @@
         <a href="#doc-content" draggable="false">Back to Top</a> |
         <a href="easytrace5000/" draggable="false">Open EasyTrace5000</a> |
         <a href="easyshape5000/" draggable="false">Open EasyShape5000</a> |
+        <a href="easyview5000/" draggable="false">Open EasyView5000</a> |
         <a href="https://github.com/RicardoJCMarques/EasyCAM5000" target="_blank" draggable="false">GitHub</a> |
         <a href="LICENSE" target="_blank" draggable="false">AGPLv3</a> |
         <a href="https://www.eltryus.design/" draggable="false">by Eltryus</a>

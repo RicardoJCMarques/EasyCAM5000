@@ -214,6 +214,20 @@ input[readonly] {
   cursor: not-allowed;
 }
 
+/* A number that cannot change has no stepper: read-only values (the laser
+spot) and the settings a setup locks. */
+input[type="number"][readonly],
+input[type="number"]:disabled {
+  appearance: textfield;
+}
+input[type="number"][readonly]::-webkit-inner-spin-button,
+input[type="number"][readonly]::-webkit-outer-spin-button,
+input[type="number"]:disabled::-webkit-inner-spin-button,
+input[type="number"]:disabled::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* Input with unit suffix */
 .input-unit {
   display: flex;
@@ -731,11 +745,15 @@ input[type="radio"] {
   outline: none;
 }
 
-/* Sortable item grabbed state */
-.file-node-content.is-grabbed {
+/* Sortable item grabbed state. An outline, not a border: a border grows
+the row and shifts the rows under it. Listed with :focus-visible, which
+a keyboard-grabbed row always has, so the focus ring cannot replace it. */
+.file-node-content.is-grabbed,
+.file-node-content.is-grabbed:focus-visible {
   background: var(--color-bg-active);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--color-bw-black) 30%, transparent);
-  border: 2px dashed var(--color-accent-primary);
+  outline: 2px dashed var(--color-accent-primary);
+  outline-offset: -2px;
   transform: scale(1.02);
   z-index: 10;
   position: relative;
@@ -998,6 +1016,229 @@ input[type="checkbox"]:focus:not(:focus-visible) {
 
 #preview-canvas:active {
   cursor: grabbing;
+}
+
+/* MOVE PALETTE - move classes name existing theme colours, so every theme, custom ones included, colours them with no keys of its own */
+:where(:root) {
+  --color-render3d-move-rapid: var(--color-render3d-rapid);
+  --color-render3d-move-feed: var(--color-render3d-cut-shallow);
+  --color-render3d-move-plunge: var(--color-warning);
+  --color-render3d-move-arc-cw: var(--color-operation-clearing);
+  --color-render3d-move-arc-ccw: var(--color-operation-engrave);
+  --color-render3d-move-cycle: var(--color-operation-cutout);
+  --color-render3d-move-machine: var(--color-error);
+  --color-render3d-move-selection: var(--color-geometry-selection);
+}
+
+.move-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--move-color);
+}
+
+/* PROGRAM LISTING - plain text the browser's find reaches; chunks off screen are skipped, every line is one row */
+.listing-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: 0 var(--spacing-md) var(--spacing-xs);
+}
+
+.listing-page-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.program-listing {
+  --listing-row-height: 20px;
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  background: var(--color-bg-primary);
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.program-listing:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+/* The app's body turns selection off; program text is for finding and copying */
+.listing-sheet {
+  position: relative;
+  cursor: pointer;
+  user-select: text;
+}
+
+.listing-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--listing-row-height);
+  pointer-events: none;
+}
+
+.listing-mark[hidden] {
+  display: none;
+}
+
+.listing-mark--current {
+  background: color-mix(in srgb, var(--color-accent-primary) 18%, transparent);
+}
+
+.listing-mark--selected {
+  background: var(--color-bg-active);
+  box-shadow: inset 0 0 0 1px var(--color-render3d-move-selection);
+}
+
+.listing-chunk {
+  position: relative;
+  height: calc(var(--rows) * var(--listing-row-height));
+  padding: 0 var(--spacing-sm) 0 var(--gutter); overflow: hidden;
+  content-visibility: auto;
+  line-height: var(--listing-row-height);
+  white-space: pre;
+  tab-size: 4;
+  text-overflow: ellipsis;
+  color: var(--color-text-primary);
+  background-repeat: no-repeat;
+  background-size: 3px 100%;
+}
+
+.listing-chunk::before {
+  content: attr(data-numbers);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--gutter) - 0.75em);
+  text-align: right;
+  color: var(--color-text-hint);
+  pointer-events: none;
+}
+
+.listing-comment {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.listing-empty {
+  margin: 0;
+  padding: var(--spacing-md);
+  font-family: var(--font-family);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-hint)
+}
+
+/* PLAYBACK BAR */
+.playback-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  outline: none;
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.playback-bar:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.playback-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.playback-scrubber {
+  flex: 1;
+  min-width: 6rem;
+  accent-color: var(--color-accent-primary);
+}
+
+.playback-time {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+}
+
+.playback-play .icon-pause, .playback-play[data-playing="true"] .icon-play {
+  display: none;
+}
+
+.playback-play[data-playing="true"] .icon-pause {
+  display: inline;
+}
+
+/* Without it the shared select width (100%) takes the bar from the scrubber */
+.playback-speed {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.playback-effective {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  color: var(--color-warning);
+}
+
+.playback-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-md);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.playback-bar[data-enabled="false"] .playback-readout {
+  color: var(--color-text-disabled);
+}
+
+.readout-item {
+  display: inline-flex;
+  gap: var(--spacing-xs);
+}
+
+.readout-name {
+  color: var(--color-text-hint);
+}
+
+.readout-value {
+  min-width: 8ch;
+  text-align: right;
+  color: var(--color-text-primary);
+}
+
+.readout-value.is-rapid {
+  color: var(--color-text-secondary);
+}
+
+.readout-block {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  color: var(--color-text-primary);
 }
 
 /* ============================================================================

@@ -22,7 +22,6 @@
   'use strict';
 
   const ROOT = globalThis;
-  const debugState = ROOT.CAMConfig.defaults.debug;
 
   /**
    * Duck-typed rather than `instanceof File`: a source is a file when it
@@ -183,8 +182,6 @@
       operation.offsets.forEach((offset) => {
         offset.primitives.forEach((prim) => {
           if (!prim.properties) prim.properties = {};
-          prim.properties.isPreview = true;
-
           // Drill primitives carry the diameter of the bit assigned to
           // THEIR row. preview.primitives alias these objects, so
           // overwriting this erases the per-row cutter before the
@@ -196,11 +193,7 @@
 
       operation.preview = {
         primitives: allPrimitives,
-        metadata: {
-          generatedAt: Date.now(),
-          sourceOffsets: operation.offsets.length,
-          toolDiameter: toolDiameter
-        },
+        metadata: {toolDiameter: toolDiameter},
         ready: true
       };
 
@@ -314,17 +307,17 @@
     }
 
     /**
-     * Marks generated indexed 3+1 operations stale after a post change.
+     * Mark generated operations as stale after a post change. Note - Analyzing individual operation for compatibility isn't worth the resources.
      * @param {string} postName the new post's label
      */
-    invalidateIndexedOperations(postName) {
+    invalidateForPost(postName) {
       for (const op of this.operations) {
-        if (op.offsets?.length && op.offsets[0].metadata?.indexed === true) {
-          this.refreshStaleFlags(op.id, {
-            key: 'messages.operations.postChangedIndexed',
+        this.invalidateOperationState(
+          op.id, {
+            key: 'messages.operations.postChanged',
             values: { post: postName }
-          });
-        }
+          }
+        );
       }
     }
 
@@ -348,7 +341,6 @@
     deleteOperationGeometry(operationId, geometryType) {
       const operation = this.getOperation(operationId);
       if (!operation) return false;
-
       if (geometryType === 'offsets_combined' || geometryType.startsWith('offset_')) {
         if (geometryType === 'offsets_combined') operation.offsets = [];
         else if (operation.offsets) operation.offsets.splice(parseInt(geometryType.split('_')[1]), 1);
@@ -358,7 +350,6 @@
         else this.clearToolpaths(operationId);
         return true;
       }
-
       if ("preview" === geometryType) {
         operation.preview = null;
         operation.stamps && delete operation.stamps.preview;
@@ -372,7 +363,6 @@
         this.clearToolpaths(operationId);
         return true;
       }
-
       if (geometryType === 'toolpath') this.clearToolpaths(operationId);
       return true;
     }
@@ -434,9 +424,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      if (data !== null) console.log(`[Store] ${message}`, data);
-      else console.log(`[Store] ${message}`);
+      DebugLog.log('OperationStore', message, data);
     }
   }
 

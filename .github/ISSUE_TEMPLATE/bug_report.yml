@@ -18,7 +18,8 @@ body:
       options:
         - EasyTrace5000 (PCB)
         - EasyShape5000 (CNC routing)
-        - Both / not sure
+        - EasyView5000 (G-code viewer)
+        - More than one / not sure
     validations:
       required: true
 
@@ -32,6 +33,7 @@ body:
         - "Generate Preview (strategy)"
         - "Calculate Toolpaths"
         - "Export (G-code / SVG / PNG)"
+        - "Opening or playing a G-code program (EasyView5000)"
         - "Rendering only - the output is fine"
         - "Something else / not sure"
     validations:

@@ -172,6 +172,9 @@ export class Orbit3DTool extends Base {
 
   /** Raycasts contentGroup and reports the nearest tagged object. */
   pick(cssX, cssY) {
+    // Layers that pick for themselves answer first; tagged objects below them
+    const layered = this.view.pick?.(cssX, cssY);
+    if (layered) return layered;
     const el = this.view.renderer.domElement;
     const ndc = new THREE.Vector2( (cssX / (el.clientWidth || 1)) * 2 - 1, -(cssY / (el.clientHeight || 1)) * 2 + 1 );
     if (!this._raycaster) {

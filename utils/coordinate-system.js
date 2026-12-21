@@ -985,17 +985,12 @@
     }
 
     if (prim.type === 'obround' && prim.position) {
-      const { x, y } = prim.position;
-      const w = prim.width, h = prim.height;
-      const r = Math.min(w, h) / 2;
-      const isHoriz = w > h;
-      const c1 = isHoriz ? { x: x + r, y: y + h / 2 } : { x: x + w / 2, y: y + r };
-      const c2 = isHoriz ? { x: x + w - r, y: y + h / 2 } : { x: x + w / 2, y: y + h - r };
-      const tc1 = TransformMath.applyToPoint(m, c1);
-      const tc2 = TransformMath.applyToPoint(m, c2);
-      let wr = r * scale;
+      const f = GeometryPoints.obroundFrame(prim);
+      const tc1 = TransformMath.applyToPoint(m, f.start);
+      const tc2 = TransformMath.applyToPoint(m, f.end);
+      let wr = f.radius * scale;
       if (prim.properties?.stroke && prim.properties?.strokeWidth) {
-        wr += (prim.properties.strokeWidth * scale) / 2;
+        wr += prim.properties.strokeWidth * scale / 2;
       }
       const minX = Math.min(tc1.x, tc2.x) - wr;
       const maxX = Math.max(tc1.x, tc2.x) + wr;
@@ -1031,10 +1026,10 @@
           const tc = TransformMath.applyToPoint(m, arc.center);
           const tr = arc.radius * scale;
           const sa = arc.startAngle !== undefined ? transformAngle(arc.startAngle) : 0;
-          const ea = arc.endAngle !== undefined ? transformAngle(arc.endAngle) : 0;
-          const cw = windingFlipped ? !arc.clockwise : arc.clockwise;
+          const sweep = GeometryTessellation.sweepOf(arc);
           const bObj = { minX, minY, maxX, maxY };
-          GeometryPoints.growBoundsByArc(bObj, tc, tr, sa, ea, cw);
+          // A reflection reverses the sweep
+          GeometryTessellation.arcExtents(bObj, tc.x, tc.y, tr, sa, windingFlipped ? -sweep : sweep);
           minX = bObj.minX; minY = bObj.minY; maxX = bObj.maxX; maxY = bObj.maxY;
         }
       }
@@ -1059,15 +1054,15 @@
         return Math.atan2(m.b * cosA + m.d * sinA, m.a * cosA + m.c * sinA);
       };
       const sa = transformAngle(prim.startAngle);
-      const ea = transformAngle(prim.endAngle);
-      const cw = det < 0 ? !prim.clockwise : prim.clockwise;
+      const sweep = GeometryTessellation.sweepOf(prim);
       const b = {
         minX: Math.min(p0.x, p1.x),
         minY: Math.min(p0.y, p1.y),
         maxX: Math.max(p0.x, p1.x),
         maxY: Math.max(p0.y, p1.y)
       };
-      GeometryPoints.growBoundsByArc(b, tc, tr, sa, ea, cw);
+      // A reflection reverses the sweep
+      GeometryTessellation.arcExtents(b, tc.x, tc.y, tr, sa, det < 0 ? -sweep : sweep);
       if (prim.properties?.stroke && prim.properties?.strokeWidth) {
         const hs = (prim.properties.strokeWidth * scale) / 2;
         b.minX -= hs; b.minY -= hs; b.maxX += hs; b.maxY += hs;

@@ -405,9 +405,7 @@
       }
 
       debug(message, data = null) {
-          if (!debugState.enabled) return;
-          if (data !== null) console.log(`[Ingest] ${message}`, data);
-          else console.log(`[Ingest] ${message}`);
+        DebugLog.log('OperationIngest', message, data);
       }
   }
 

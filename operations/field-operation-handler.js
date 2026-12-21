@@ -36,14 +36,12 @@
   // client disables itself and the sync paths take over - nothing is
   // lost, only moved back to the main thread.
   const FieldWorkerClient = {
-    _pool: null, // null = untried, [] = disabled, [workers] = live
-    _seq: 0,
+    _pool: null, // null = untried, [] = no workers, [clients] = live
 
     /**
-     * Auto by default. One core is left for the main thread and the pool caps
-     * at 8 - the field jobs are memory-bound past that, not CPU-bound.
-     * navigator is absent in Node, so the 4 is the headless default rather
-     * than a fallback for an old browser.
+     * Auto by default. One core is left for the main thread and the pool caps at 8 - the field
+     * jobs are memory-bound past that, not CPU-bound. navigator is absent in Node, so the 4 is
+     * the headless default rather than a fallback for an old browser.
      */
     _poolSize() {
       const cfg = ROOT.CAMConfig.defaults.fieldWorkerPool;
@@ -52,98 +50,29 @@
       return Math.max(2, Math.min(hw - 1, 8));
     },
 
-    _constantsCache: null,
-
     /**
-     * Structured clone rejects functions, and CAMConfig.constants
-     * carries at least one (storageKeys.forApp) - postMessage threw
-     * "Function object could not be cloned" and every field job fell
-     * back to the main thread. Strip rather than whitelist: a
-     * whitelist goes stale the moment a worker module reads a new
-     * key. Runs once per session; the result is shipped once per
-     * worker, not once per job.
-     */
-    _constants() {
-      if (this._constantsCache) return this._constantsCache;
-      const strip = (v) => {
-        if (typeof v === 'function' || v === undefined) return undefined;
-        if (v === null || typeof v !== 'object') return v;
-        if (Array.isArray(v)) return v.map(strip);
-        const out = {};
-        for (const k of Object.keys(v)) {
-          const c = strip(v[k]);
-          if (c !== undefined) out[k] = c;
-        }
-        return out;
-      };
-      this._constantsCache = strip(ROOT.CAMConfig.constants);
-      return this._constantsCache;
-    },
-
-    _spawn(url) {
-      if (typeof Worker === 'undefined') throw new Error('Worker unavailable'); // Drop out when workers are blocked or not available. _get() already treats a throw as "no pool" and falls back to the sync path
-      const entry = { worker: null, jobs: new Map() };
-      const w = new Worker(url);
-      w.onmessage = (e) => {
-        const job = entry.jobs.get(e.data.id);
-        if (!job) return;
-        // Progress heartbeat: a liveness cue, not a terminal
-        // message - the job entry stays live.
-        if (e.data.progress) {
-          job.onProgress?.(e.data.progress);
-          return;
-        }
-        entry.jobs.delete(e.data.id);
-        if (e.data.ok) {
-          job.resolve(e.data);
-        } else {
-          const err = new Error(e.data.error);
-          err.i18n = e.data.i18n;
-          // The main-thread stack ends at _spawn, which is where the
-          // worker was CREATED, not where it threw. Keep the worker's
-          // own stack or a module-level typo is unlocatable.
-          if (e.data.stack) err.stack = `${err.stack}\n--- worker ---\n${e.data.stack}`;
-          // Set by the worker on anything thrown out of the
-          // slicer or a generator: the same inputs on the main
-          // thread throw again, so the caller must not retry.
-          err.fatal = e.data.fatal === true;
-          job.reject(err);
-        }
-      };
-      w.onerror = (e) => {
-        console.warn('[FieldWorker] worker failed, removing from pool:',
-          e.message || e);
-        for (const j of entry.jobs.values()) {
-          const err = new Error('field worker error');
-          err.fatal = false;   // transport failure - the sync path is valid
-          j.reject(err);
-        }
-        entry.jobs.clear();
-        w.terminate();
-        const i = this._pool.indexOf(entry);
-        if (i >= 0) this._pool.splice(i, 1);
-      };
-      entry.worker = w;
-      return entry;
-    },
-
-    /**
-     * Call once at app init (idle) so the first generation doesn't
-     * pay importScripts cold-start. Safe to skip - lazy init works.
+     * Call once at app init (idle) so the first generation doesn't pay importScripts cold-start.
+     * Safe to skip - lazy init works.
      */
     warmUp() {
-      this._get();
+      for (const client of this._get()) client.warmUp();
     },
 
     _get() {
       if (this._pool !== null) return this._pool;
-      try {
-        const url = '../geometry/field-worker.js';
-        const n = this._poolSize();
-        this._pool = [];
-        for (let i = 0; i < n; i++) this._pool.push(this._spawn(url));
-      } catch (_) {
-        this._pool = [];
+      this._pool = [];
+      if (typeof Worker === 'undefined') return this._pool;
+      // The worker defers importScripts to its first job and installs the constants as
+      // self.CAMConfig BEFORE the modules load, so their top-level debugState snapshots bind to
+      // a LIVE object; later jobs mutate that same object, so a mid-session debug toggle
+      // reaches every warm worker on its next job.
+      const fields = () => ({ debug: { enabled: ROOT.CAMConfig.defaults.debug.enabled === true } });
+      for (let i = 0, n = this._poolSize(); i < n; i++) {
+        const client = new ROOT.WorkerClient('../geometry/field-worker.js', {
+          label: 'FieldWorker',
+          fields,
+        });
+        this._pool.push(client);
       }
       return this._pool;
     },
@@ -151,82 +80,53 @@
     /**
      * @param {Object} job - { kind, ... } message fields. Known kinds:
      *  relief/rotary: { kind, mesh, sliceOptions, genOptions }
-     *  vcarve:        { kind, prim, genOptions }
-     * Fields outside that list (a resolved-params bag, a face index)
-     * stay on the caller's side - only the ones below are posted.
+     *  vcarve: { kind, prim, genOptions }
+     *  Fields outside that list (a resolved-params bag, a face index) stay on the caller's side -
+     *  only the ones below are posted.
      * @returns {Promise|null} null = pool unavailable, use sync path
      */
     run(job, onProgress = null) {
-      const pool = this._get();
+      // A worker that failed has left the pool
+      const pool = this._get().filter((client) => client.available());
       if (pool.length === 0) return null;
       // Least-busy dispatch
-      let entry = pool[0];
-      for (const e of pool) if (e.jobs.size < entry.jobs.size) entry = e;
-      const id = ++this._seq;
-      // The worker defers importScripts to its first job and installs
-      // this as self.CAMConfig BEFORE the modules load, so their
-      // top-level debugState snapshots bind to a LIVE object; later
-      // jobs mutate that same object, so a mid-session debug toggle
-      // reaches every warm worker on its next job.
-      const dbg = ROOT.CAMConfig.defaults.debug;
-      const msg = {
-        id, kind: job.kind, genOptions: job.genOptions,
-        debug: { enabled: dbg.enabled === true }
-      };
-      // Constants never change in a session and the tree is ~10KB of
-      // UI strings the structured clone would re-walk on every job.
-      // Message order per worker is guaranteed, so the first job to
-      // reach it is the one that carries them.
-      if (!entry.configSent) {
-        msg.constants = this._constants();
-        entry.configSent = true;
-      }
+      let client = pool[0];
+      for (const c of pool) if (c.pending < client.pending) client = c;
+      const fields = { genOptions: job.genOptions };
       const transfer = [];
       if (job.mesh) {
-        // Copy before transfer: the operation keeps its mesh intact,
-        // which is also what makes an N-face fan-out over one mesh safe.
-        msg.triangles = job.mesh.triangles.slice();
-        msg.sliceOptions = job.sliceOptions;
-        transfer.push(msg.triangles.buffer);
+        // Copy before transfer: the operation keeps its mesh intact, which is also what makes
+        // an N-face fan-out over one mesh safe.
+        fields.triangles = job.mesh.triangles.slice();
+        fields.sliceOptions = job.sliceOptions;
+        transfer.push(fields.triangles.buffer);
       }
-      if (job.prim) msg.prim = job.prim; // plain data, structured clone
-      // Caller-supplied transferables. postMessage's structured clone
-      // runs SYNCHRONOUSLY on the calling thread, so a job that ships
-      // thousands of {x,y} objects bills the main thread for the clone
-      // AND blocks the dispatch of the next job. Anything packed into a
-      // typed array (vcarve contours, floor loops) is listed here and
-      // moves in O(1) instead. genOptions is walked by the clone, so
-      // buffers nested inside it are transferred correctly too.
+      if (job.prim) fields.prim = job.prim; // plain data, structured clone
+      // Caller-supplied transferables. postMessage's structured clone runs SYNCHRONOUSLY on the
+      // calling thread, so a job that ships thousands of {x,y} objects bills the main thread for
+      // the clone AND blocks the dispatch of the next job. Anything packed into a typed array
+      // (vcarve contours, floor loops) is listed here and moves in O(1) instead. genOptions is
+      // walked by the clone, so buffers nested inside it are transferred correctly too.
       if (job.transfer) transfer.push(...job.transfer);
-      // No job deadline: long compensation runs are legitimate
-      // (minutes on fine grids / deep windows), and timing out
-      // triggers the sync fallback - DOUBLING the work on the main
-      // thread. A genuinely dead worker still rejects via onerror
-      // and leaves the pool; progress heartbeats are the liveness
-      // signal instead.
-      return new Promise((resolve, reject) => {
-        entry.jobs.set(id, { resolve, reject, onProgress });
-        entry.worker.postMessage(msg, transfer);
-      });
+      // No job deadline: long compensation runs are legitimate (minutes on fine grids / deep
+      // windows), and timing out triggers the sync fallback - DOUBLING the work on the main
+      // thread. A genuinely dead worker still rejects through its error and leaves the pool;
+      // progress heartbeats are the liveness signal instead.
+      return client.run(job.kind, fields, transfer, onProgress);
     },
 
     /**
-     * Terminates the pool and rejects every job in flight, fatal so no
-     * caller retries it on the main thread. Cancel's way out of a job
-     * that may never answer; the next run() spawns a fresh pool.
+     * Terminates the pool and rejects every job in flight, fatal so no caller retries it on the
+     * main thread. Cancel's way out of a job that may never answer; the next run() starts a
+     * fresh pool.
      */
     cancelAll() {
-      for (const entry of this._pool || []) {
-        for (const job of entry.jobs.values()) {
-          const err = new Error('cancelled');
-          err.fatal = true;
-          err.cancelled = true;
-          job.reject(err);
-        }
-        entry.worker.terminate();
-      }
+      const err = new Error('cancelled');
+      err.fatal = true;
+      err.cancelled = true;
+      for (const client of this._pool || []) client.terminate(err);
       this._pool = null;
-    }
+    },
   };
   ROOT.FieldWorkerClient = FieldWorkerClient; // vcarve handler uses it too
 

@@ -1,0 +1,83 @@
+{
+  "_projectInfo": {
+    "file": "export/processors/g2core.json",
+    "description": "Post-processor setup: Synthetos g2core",
+    "author": "Eltryus - Ricardo Marques",
+    "see": "https://github.com/RicardoJCMarques/EasyCAM5000",
+    "license": "AGPL-3.0-or-later",
+    "copyright": "Copyright (C) 2025-2026 Eltryus - Ricardo Marques"
+  },
+  "_readme": [
+    "Synthetos g2core (32-bit ARM) setup. Uses 'g2core' logic for <=120 deg arc splitting, modal safe-start (G91.1/G40/G64/WCS), M30 footer, and G4 P0 / M10-M11 suppression.",
+    "toolLengthComp offers 'table' as an opt-in for g2core 100.12+; toolTableMax is its 16 slots, and higher tool numbers work with 'none'. 'none' is default for older builds and manual touch-off workflows.",
+    "Bantam Tools / Othermill machines reserve G54 and should select G55 in Machine Settings (and add G53 G0 Z0 / M0 to startCode if desired) or use a custom Bantam setup."
+  ],
+  "meta": {
+    "kind": "setup"
+  },
+  "id": "g2core",
+  "label": "g2core",
+  "logic": "g2core",
+  "maturity": "very-experimental",
+  "flags": {
+    "fileExtension": ".nc",
+    "commentStyle": "parenthesis",
+    "supportsComments": true,
+    "supportsUnits": true,
+    "supportsCoolant": true,
+    "supportsLineNumbers": true,
+    "lineNumberMax": 99999,
+    "modalCommands": true,
+    "coordinateDecimals": 4,
+    "rotaryDecimals": 3,
+    "feedDecimals": 0,
+    "spindleDecimals": 0,
+    "maxSpindleSpeed": 24000,
+    "spindle": {
+      "on": "M3",
+      "off": "M5",
+      "scale": null
+    },
+    "dwellUnit": "s",
+    "dwellWord": "P",
+    "supportsArcCommands": true,
+    "arcFormat": "IJ",
+    "supportsCannedCycles": false,
+    "supportsToolChange": true,
+    "useM6": true,
+    "initialToolUsesM6": false,
+    "emitsInitialTool": true,
+    "pauseAfterToolChange": true,
+    "toolLengthComp": [
+      "none",
+      "table"
+    ],
+    "supportsAbsoluteZ": false,
+    "toolNumberMax": null,
+    "toolTableMax": 16,
+    "rotary": {
+      "routes": [
+        "a-word",
+        "wrapped-linear",
+        "a-linear"
+      ],
+      "axisWords": [
+        "A",
+        "B"
+      ],
+      "inverseTime": true,
+      "maxInverseTime": 9999.99,
+      "continuous": true
+    }
+  },
+  "defaults": {
+    "startCode": "",
+    "endCode": "M5\nG0 Z{safeZ}\nG0 X0 Y0\nM30",
+    "toolLengthCompMode": "none",
+    "rotaryRoute": "a-word",
+    "indexDwell": 0,
+    "lineNumbers": false,
+    "lineNumberStep": 10
+  },
+  "locks": {}
+}

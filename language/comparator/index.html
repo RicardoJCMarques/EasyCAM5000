@@ -8,76 +8,58 @@
       @author      Eltryus - Ricardo Marques
       @copyright   2025-2026 Eltryus - Ricardo Marques
       @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
-      
+
       SPDX-FileCopyrightText: 2025-2026 Eltryus - Ricardo Marques
       SPDX-License-Identifier: AGPL-3.0-or-later
     -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EasyCAM5000 i18n Comparator</title>
   <meta name="robots" content="noindex, nofollow">
-  <meta name="description" content="EasyCAM500 development aid: compares, checks and edits EasyCAM5000 language packs against English.">
+  <meta name="description" content="EasyCAM5000 development aid: compares, checks and edits EasyCAM5000 language packs against English.">
   <link rel="stylesheet" href="comparator.css">
 </head>
 <body>
 
   <header id="controls">
-    <div class="control-group" id="zone-left">
-      <label for="sel-left">Source (Left):</label>
-      <select id="sel-left">
-        <option value="en.json">en.json</option>
-        <option value="pt.json">pt.json</option>
-        <option value="es.json">es.json</option>
-        <option value="fr.json">fr.json</option>
-        <option value="de.json">de.json</option>
-        <option value="ar.json">ar.json</option>
-      </select>
-      <label class="file-btn" title="Open local JSON file">[Open]<input type="file" id="file-left" accept=".json"></label>
-    </div>
-
-    <div class="control-group" id="zone-right">
-      <label for="sel-right">Target (Right):</label>
-      <select id="sel-right">
-        <option value="en.json">en.json</option>
-        <option value="pt.json">pt.json</option>
-        <option value="es.json">es.json</option>
-        <option value="fr.json">fr.json</option>
-        <option value="de.json">de.json</option>
-        <option value="ar.json" selected>ar.json</option>
-      </select>
-      <label class="file-btn" title="Open local JSON file">[Open]<input type="file" id="file-right" accept=".json"></label>
-    </div>
-
     <div class="control-group">
-      <label for="filter-mode">Filter:</label>
+      <label class="field-label" for="filter-mode">Filter:</label>
       <select id="filter-mode">
-        <option value="all">All Keys</option>
-        <option value="missing-right">Missing on Target</option>
-        <option value="warnings">Token / Tag Warnings</option>
-        <option value="modified">Modified Drafts</option>
-        <option value="diff">Different Text</option>
-        <option value="missing-left">Extra on Target</option>
+        <optgroup label="Work">
+          <option value="all">All Keys</option>
+          <option value="todo">To Do</option>
+          <option value="missing-right">Missing on Target</option>
+          <option value="invalid">Token / Tag Warnings</option>
+          <option value="stale">EN Changed</option>
+          <option value="llm">Unreviewed (0 / Untracked)</option>
+          <option value="human">Human Reviewed (1)</option>
+        </optgroup>
+        <optgroup label="Draft">
+          <option value="modified">All Draft Changes</option>
+          <option value="conflicts">Draft Conflicts</option>
+        </optgroup>
+        <optgroup label="Change Sets" id="filter-sets" hidden></optgroup>
+        <optgroup label="Structure">
+          <option value="diff">Different from Source</option>
+          <option value="schema-diff">Structure Diff</option>
+          <option value="renames">Moved / Matching Keys</option>
+          <option value="orphans">Orphans (not in en.json)</option>
+        </optgroup>
       </select>
     </div>
 
     <div class="control-group">
-      <label for="search-input">Search:</label>
+      <label class="field-label" for="search-input">Search:</label>
       <input type="text" id="search-input" placeholder="Filter key or string content...">
     </div>
 
-    <div class="control-group">
-      <label>Font:</label>
-      <button type="button" class="btn" id="btn-font-dec" title="Decrease font size">A−</button>
-      <button type="button" class="btn" id="btn-font-inc" title="Increase font size">A+</button>
-      <button type="button" class="btn" id="btn-font-rst" title="Reset font size">100%</button>
-    </div>
-
-    <div class="control-group">
-      <button type="button" class="btn btn-action" id="btn-export-diff" title="Export only modified and new keys">Export Diff</button>
-      <button type="button" class="btn btn-action" id="btn-export-full" title="Export full translation pack">Export Full</button>
+    <div class="control-group control-actions">
+      <button type="button" class="btn" id="btn-undo-set" hidden title="Undo the change set this filter shows">Undo Set</button>
+      <button type="button" class="btn btn-danger" id="btn-prune-orphans" hidden title="Delete all keys absent from en.json">Prune Orphans</button>
+      <button type="button" class="btn btn-action" id="btn-export-diff" title="Download only your changes, with their review flags, to send back">Export My Changes</button>
+      <button type="button" class="btn btn-action" id="btn-export-full" title="Download the whole pack in en.json key order">Export Pack</button>
+      <button type="button" class="btn" id="btn-tools" title="LLM batches, importing replies and diffs, EN stamps, draft">Tools…</button>
       <button type="button" class="btn" id="btn-help" title="Instructions and shortcuts">Help</button>
     </div>
-
-    <div id="stats">Loading...</div>
   </header>
 
   <div id="error-bar" role="alert"></div>
@@ -90,46 +72,160 @@
         <col class="col-right">
       </colgroup>
       <thead>
-        <tr>
-          <th>Key Path</th>
-          <th id="th-left">Source</th>
-          <th id="th-right">Target (Editable)</th>
+        <tr class="col-controls-row">
+          <th class="col-control-cell">
+            <div class="col-control-inner col-control-key">
+              <span class="col-control-note">Key Path</span>
+              <span id="col-key-status" class="col-status-note"></span>
+            </div>
+          </th>
+          <th id="zone-left" class="col-control-cell">
+            <div class="col-control-inner">
+              <label class="field-label" for="sel-left">Source:</label>
+              <select id="sel-left">
+                <option value="en.json">en.json</option>
+                <option value="de.json">de.json</option>
+                <option value="es.json">es.json</option>
+                <option value="fr.json">fr.json</option>
+                <option value="pt.json">pt.json</option>
+                <option value="ar.json">ar.json</option>
+              </select>
+              <select id="sel-left-ver" aria-label="Source version"></select>
+              <button type="button" class="btn" id="btn-compare-prev" title="Compare the target pack against its previous commit">Compare Prev</button>
+              <label class="file-btn btn" title="Open local JSON file">Open…<input type="file" id="file-left" accept=".json"></label>
+            </div>
+          </th>
+          <th id="zone-right" class="col-control-cell">
+            <div class="col-control-inner">
+              <label class="field-label" for="sel-right">Target:</label>
+              <select id="sel-right">
+                <option value="en.json">en.json</option>
+                <option value="de.json">de.json</option>
+                <option value="es.json">es.json</option>
+                <option value="fr.json">fr.json</option>
+                <option value="pt.json">pt.json</option>
+                <option value="ar.json">ar.json</option>
+              </select>
+              <select id="sel-right-ver" aria-label="Target version"></select>
+              <span id="right-mode-badge" class="badge badge-mode badge-human">Editable</span>
+              <label class="file-btn btn" title="Open local JSON file">Open…<input type="file" id="file-right" accept=".json"></label>
+              <button type="button" class="btn" id="btn-new-pack" title="Start a pack for a language that does not ship yet">New…</button>
+            </div>
+          </th>
         </tr>
       </thead>
       <tbody id="grid-body"></tbody>
     </table>
   </main>
 
+  <footer id="status-bar">
+    <div id="stats">Loading...</div>
+  </footer>
+
+  <div id="modal-tools" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-tools-title" style="display: none;">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="modal-tools-title">Tools</h2>
+        <button type="button" id="modal-tools-close" class="modal-close" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="tools-section">
+          <h3>1. Export an LLM Batch</h3>
+          <p class="tools-hint">One self-contained prompt or file: task, reply example, rules, en.json's translator notes, a glossary of this pack's terms that the entries use, and the entries. EN changed comes from each key's stamp; set Source to an older en.json to send the previous English along. If a long reply gets cut off, the import keeps what arrived and the next batch picks up the rest.</p>
+          <div class="control-group">
+            <label class="checkbox-label"><input type="checkbox" id="chk-llm-missing" checked> Missing</label>
+            <label class="checkbox-label"><input type="checkbox" id="chk-llm-invalid" checked> Invalid (token / tag warnings)</label>
+            <label class="checkbox-label"><input type="checkbox" id="chk-llm-stale" checked> EN changed</label>
+            <label class="checkbox-label"><input type="checkbox" id="chk-llm-unreviewed"> Unreviewed (<code>0</code> / untracked)</label>
+            <label class="checkbox-label"><input type="checkbox" id="chk-llm-orphans"> Orphans (for <code>_renames</code> / <code>_delete</code>)</label>
+          </div>
+          <div class="control-group">
+            <button type="button" class="btn btn-action" id="btn-llm-prepare">Prepare Batch</button>
+          </div>
+          <div id="llm-batch"></div>
+        </div>
+
+        <div class="tools-section">
+          <h3>2. Import a Reply or Diff</h3>
+          <p class="tools-hint">Paste an LLM reply (text around the JSON is ignored) or load a reply or a volunteer's <code>.diff.json</code>. Preview lists every key and puts what needs a look first; Apply records one change set you can filter, review and undo. <code>Human (1)</code> values are kept unless their English changed.</p>
+          <textarea id="txt-llm-patch" class="tools-textarea" placeholder="Paste the reply here, or load a file..."></textarea>
+          <div class="control-group">
+            <button type="button" class="btn" id="btn-llm-load">Load JSON File…</button>
+            <button type="button" class="btn" id="btn-llm-preview">Preview</button>
+            <input type="file" id="file-llm-patch" accept=".json,.txt" hidden>
+          </div>
+          <div class="control-group">
+            <label class="checkbox-label"><input type="checkbox" id="chk-patch-skip-english" checked> Skip sentences left in English</label>
+            <label class="checkbox-label"><input type="checkbox" id="chk-patch-merge-flags"> Keep incoming <code>_tracking</code> (reviewed diffs)</label>
+          </div>
+          <div id="patch-preview" class="patch-preview"></div>
+          <div class="control-group">
+            <button type="button" class="btn btn-action" id="btn-llm-confirm" disabled>Apply</button>
+            <button type="button" class="btn" id="btn-llm-retry" disabled title="A new batch of the rejected keys and sentences left in English, each with what to fix">Export Rejected as Batch</button>
+          </div>
+        </div>
+
+        <div class="tools-footer">
+          <button type="button" class="btn" id="btn-stamp-source" disabled>Stamp EN from Source…</button>
+          <span class="tools-hint">Drafts save automatically in this browser.</span>
+          <button type="button" class="btn btn-danger" id="btn-discard-draft" disabled>Discard Local Draft…</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-welcome" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" style="display: none;">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 id="modal-title">i18n Translation Comparator</h2>
+        <h2 id="modal-title">EasyCAM5000 Translation Comparator</h2>
         <button type="button" id="modal-welcome-close" class="modal-close" aria-label="Close modal">&times;</button>
       </div>
       <div class="modal-body">
-        <p>This tool compares, validates, edits, and exports language packs for the EasyCAM5000 Suite.</p>
-        
-        <h3>Workflow</h3>
+        <p>Review, check and export EasyCAM5000 language packs. <strong>Target</strong> (right) is the pack you edit. <strong>Source</strong> (left) is what you read it against: en.json, an older en.json, or an older version of the target. Every check runs against the current en.json.</p>
+
+        <h3>Workflows</h3>
         <ul>
-          <li><strong>Select or Drop:</strong> Choose presets from the headers or drag JSON files directly onto the columns.</li>
-          <li><strong>Direct Editing:</strong> Click any field in the right column to translate or adjust text. Plural objects expand into dedicated category fields.</li>
-          <li><strong>Validation:</strong> Badges show what the apps would refuse or ignore: changed <code>{tokens}</code> or tags, empty values, a plural without <code>{count}</code> in the source, and plural forms the language uses but the pack lacks.</li>
-          <li><strong>Not listed:</strong> <code>meta</code>, the pack's identity, and <code>output.gcode</code>: G-code comments are always English.</li>
-          <li><strong>Auto-Saving:</strong> Changes save locally as working drafts per target language until exported or reverted.</li>
+          <li><strong>Reviewing:</strong> pick your language under Target and filter <strong>To Do</strong>. Click a text to edit it (that marks it <code>Human (1)</code>), use <strong>✓ Approve (1)</strong> / <strong>↺ Mark LLM (0)</strong>, or <strong>Delete</strong> to fall back to English. Send your work back with <strong>Export My Changes</strong>.</li>
+          <li><strong>English changed:</strong> each value records the English it was made against. Keys whose English changed since show <strong>EN changed</strong>; fix the text or <strong>✓ Confirm EN (1)</strong>. Set Source to an older en.json commit to read the previous English beside it. A pack without stamps gets them once with <strong>Tools → Stamp EN from Source</strong>.</li>
+          <li><strong>Moved keys:</strong> set Source to the en.json the pack was translated against and filter <strong>Moved / Matching Keys</strong>; <strong>Move Here</strong> carries a translation to its new key. <strong>Prune Orphans</strong> removes the rest.</li>
+          <li><strong>LLM updates:</strong> <strong>Tools → Prepare Batch</strong>, give the prompt or file to an LLM, paste the reply back, read the preview and <strong>Apply</strong>. The grid then shows that change set: approve, edit or ↶ each key, or <strong>Undo Set</strong>.</li>
+          <li><strong>New language:</strong> <strong>New…</strong> beside Target starts a pack in this browser; <strong>Export Pack</strong> writes the file.</li>
         </ul>
 
-        <h3>Shortcuts & Controls</h3>
+        <h3>Badges</h3>
+        <ul class="legend-list">
+          <li><span class="badge badge-status badge-human">Human (1)</span> Reviewed by a person; LLM imports keep it.</li>
+          <li><span class="badge badge-status badge-llm">LLM (0)</span> Machine-translated, or waiting for review.</li>
+          <li><span class="badge badge-status badge-untracked">Untracked</span> No review flag yet.</li>
+          <li><span class="badge badge-status badge-stale">EN changed</span> The English changed after this value was made or reviewed.</li>
+          <li><span class="badge badge-status badge-conflict">Draft conflict</span> The pack changed under your draft since you edited this key: keep yours or ↶ take the pack's.</li>
+          <li><span class="badge">Warning</span> A rule the apps enforce: a token, tag, empty value or plural form.</li>
+        </ul>
+
+        <h3>Rules Translations Must Keep</h3>
         <ul>
-          <li><strong>Up / Down Arrows:</strong> Navigate through table rows.</li>
-          <li><strong>↶ Button:</strong> Revert a modified key back to the loaded file version.</li>
-          <li><strong>Export Diff:</strong> Download a sparse JSON containing only modified keys.</li>
-          <li><strong>Export Full:</strong> Download the whole pack in English key order, without empty values.</li>
+          <li><strong>Placeholders:</strong> keep every <code>{name}</code> and <code>{name:unit}</code>; their order is free. <code>{{literal}}</code> prints braces; <code>{app}</code> is optional.</li>
+          <li><strong>Tags:</strong> keep <code>&lt;strong&gt;…&lt;/strong&gt;</code> pairs (translate inside) and markers such as <code>&lt;value/&gt;</code> or <code>&lt;link/&gt;</code> (move, never drop).</li>
+          <li><strong>Plurals and empty values:</strong> give every plural form your language uses where the English has a plural, and never save an empty text: leave the key out and English shows.</li>
+        </ul>
+
+        <h3>Controls</h3>
+        <ul>
+          <li><strong>Editing:</strong> click a cell or press <code>Enter</code>; <code>Ctrl+Enter</code> or clicking outside saves; <code>Esc</code> cancels.</li>
+          <li><strong>Navigation:</strong> <code>ArrowUp</code> / <code>ArrowDown</code> move between rows; <code>Esc</code> closes dialogs.</li>
+          <li><strong>Revert:</strong> <code>↶</code> returns a key to the loaded pack; <strong>Undo Set</strong> reverts a whole import or edit session.</li>
         </ul>
       </div>
     </div>
   </div>
 
   <script src="../language-pack-rules.js"></script>
+  <script src="comparator-core.js"></script>
+  <script src="comparator-sources.js"></script>
+  <script src="comparator-target.js"></script>
+  <script src="comparator-llm.js"></script>
+  <script src="comparator-tools.js"></script>
+  <script src="comparator-grid.js"></script>
   <script src="comparator.js"></script>
 </body>
 </html>

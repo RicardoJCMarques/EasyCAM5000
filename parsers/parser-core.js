@@ -130,6 +130,7 @@
       return { minX, minY, maxX, maxY };
     }
 
+    // NOTE - GeometryUtils is not on the viewer page; GCodeParser never calls calculateBounds
     getObjectBounds(obj) {
       switch (obj.type) {
         case 'region':
@@ -200,9 +201,7 @@
 
     // Logging utilities
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[ParserCore] ${message}`, data)
-           : console.log(`[ParserCore] ${message}`);
+      DebugLog.log('ParserCore', message, data);
     }
 
     logStatistics() {

@@ -16,7 +16,6 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const debugState = ROOT.CAMConfig.defaults.debug;
   const PRECISION = C.precision.coordinate;
 
   /** Connected-component grouping. Sole consumer is extractClosedLoops. */
@@ -62,7 +61,6 @@
     mergeSegmentsIntoClosedPath(segments, forceClose = false, customTolerance = null) {
       if (!segments || segments.length < 2) return { success: false };
       this.debug('Merge input:', segments.map((s, i) => `[${i}] ${s.type}`).join(', '));
-
       // Normalize Endpoints
       const edges = segments.map((seg, i) => {
         let start, end;
@@ -76,15 +74,12 @@
         }
         return { index: i, segment: seg, start, end, used: false };
       }).filter((e) => e.start && e.end);
-
       if (edges.length === 0) return { success: false };
-
       // Greedy Chaining (Robust Distance Matching)
       const chainTolerance = customTolerance !== null ? customTolerance : (forceClose ? 0.5 : PRECISION);
       const chainTolSq = chainTolerance * chainTolerance;
       let gapCount = 0;
       let maxGap = 0;
-
       // Nearest unused edge to `point`, claimed. At the tail a matching
       // start continues forward; at the head a matching end does.
       const claimNearest = (point, atTail) => {
@@ -109,7 +104,6 @@
         maxGap = Math.max(maxGap, gap);
         return { edge: best, dir: bestDir };
       };
-
       edges[0].used = true;
       const chain = [{ edge: edges[0], dir: 'forward' }];
       let head = edges[0].start; // Front of the chain
@@ -126,7 +120,6 @@
         chain.unshift(atHead);
         head = atHead.dir === 'forward' ? atHead.edge.start : atHead.edge.end;
       }
-
       // Gap / Chain Analysis
       const unchainedCount = edges.length - chain.length;
       const gapDistance = Math.hypot(head.x - tail.x, head.y - tail.y);
@@ -134,7 +127,6 @@
       const isFullyChained = unchainedCount === 0;
       if (gapDistance > PRECISION) gapCount++;
       maxGap = Math.max(maxGap, gapDistance);
-
       if (!isClosed || !isFullyChained) {
         if (isFullyChained) {
             if (!isClosed && !forceClose) {
@@ -150,29 +142,27 @@
           };
         }
       }
-
       // Point Assembly & Metadata Harvesting
       const rawPoints = [];
       const rawArcs = [];
-
       for (const link of chain) {
         const seg = link.edge.segment;
         const dir = link.dir;
-
         if (seg.type === 'arc') {
           let sAngle = seg.startAngle;
           let eAngle = seg.endAngle;
           let isCW = seg.clockwise;
+          let sweep = seg.sweepAngle;
           if (dir === 'reverse') {
             sAngle = seg.endAngle;
             eAngle = seg.startAngle;
             isCW = !seg.clockwise;
+            sweep = -sweep;
           }
           const ptStart = dir === 'forward' ? seg.startPoint : seg.endPoint;
           const ptEnd = dir === 'forward' ? seg.endPoint : seg.startPoint;
           if (rawPoints.length === 0) rawPoints.push({ x: ptStart.x, y: ptStart.y });
           const startIdx = rawPoints.length - 1;
-
           // Store only the arc endpoint - no tessellation.
           // The renderer draws arcs analytically from arcSegment metadata.
           // Tessellation for Clipper2 happens on demand via contourArcsToPath().
@@ -184,7 +174,8 @@
             radius: seg.radius,
             startAngle: sAngle,
             endAngle: eAngle,
-            clockwise: isCW,
+            sweepAngle: sweep,
+            clockwise: isCW
           });
         } else if (seg.type === 'path') {
           const pts = seg.contours[0].points;
@@ -195,7 +186,6 @@
           }
         }
       }
-
       // Cleanup duplicate endpoint
       const lastIdx = rawPoints.length - 1;
       if (lastIdx > 0 && Math.hypot(rawPoints[0].x - rawPoints[lastIdx].x, rawPoints[0].y - rawPoints[lastIdx].y) < PRECISION) {
@@ -205,14 +195,17 @@
           if (arc.endIndex === lastIdx) arc.endIndex = 0;
         });
       }
-
+      // Sweeps first: the winding test counts each arc's segment, so a loop of
+      // one or two arcs is not read as zero area.
+      for (const arc of rawArcs) {
+        arc.sweepAngle = GeometryTessellation.sweepOf(arc);
+      }
       // Winding Enforcement
-      const winding = GeometryUtils.calculateWinding(rawPoints);
-      if (winding < 0) {
+      if (GeometryUtils.calculateWinding(rawPoints, rawArcs) < 0) {
         // CW area -> Reverse array and mirror arcs to make it CCW
         const n = rawPoints.length;
         rawPoints.reverse();
-        rawArcs.forEach((arc) => {
+        rawArcs.forEach(arc => {
           // Mirror indices to the reversed array
           let newStart = n - 1 - arc.endIndex;
           let newEnd = n - 1 - arc.startIndex;
@@ -225,19 +218,13 @@
           arc.startAngle = arc.endAngle;
           arc.endAngle = temp;
           arc.clockwise = !arc.clockwise;
+          arc.sweepAngle = -arc.sweepAngle;
         });
         this.debug('Stitched path reversed to enforce CCW winding.');
       }
-
-      // Sweep Calculation, Registration & Tagging
+      // Registration & Tagging
       const finalArcSegments = [];
       for (const arc of rawArcs) {
-        let sweep = arc.endAngle - arc.startAngle;
-        while (sweep > Math.PI) sweep -= 2 * Math.PI;
-        while (sweep < -Math.PI) sweep += 2 * Math.PI;
-        if (arc.clockwise && sweep > 0) sweep -= 2 * Math.PI;
-        else if (!arc.clockwise && sweep < 0) sweep += 2 * Math.PI;
-        arc.sweepAngle = sweep;
         let curveId = null;
         if (ROOT.globalCurveRegistry) {
           curveId = ROOT.globalCurveRegistry.register({
@@ -258,9 +245,7 @@
         }
         finalArcSegments.push({ ...arc, curveId });
       }
-
       this.debug(`Merge complete: ${rawPoints.length} points, ${finalArcSegments.length} arcs.`);
-
       const primitive = new PathPrimitive([{
         points: rawPoints,
         isHole: false,
@@ -275,7 +260,6 @@
         closed: true,
         polarity: 'dark',
       });
-
       return {
         success: true,
         primitive,
@@ -298,7 +282,6 @@
      */
     analyzeSegmentGaps(primitives, tolerance = PRECISION) {
       const endpoints = [];
-
       // Extract all start/end points from the primitives
       for (let i = 0; i < primitives.length; i++) {
         const prim = primitives[i];
@@ -316,9 +299,7 @@
           endpoints.push({ pt: end, primIdx: i });
         }
       }
-
       const gaps = [];
-
       // Find the closest neighbor for every endpoint (excluding its own other end)
       for (let i = 0; i < endpoints.length; i++) {
         let minSq = Infinity;
@@ -336,12 +317,11 @@
           if (dist > tolerance) gaps.push(dist);
         }
       }
-
       // Sort and deduplicate the gaps
       gaps.sort((a, b) => a - b);
       const uniqueGaps = [];
       for (const g of gaps) {
-        if (uniqueGaps.length === 0 || Math.abs(g - uniqueGaps[uniqueGaps.length - 1]) > 1e-5) uniqueGaps.push(g); // REVIEW - Random 1e-5 EPSILON?
+        if (uniqueGaps.length === 0 || Math.abs(g - uniqueGaps[uniqueGaps.length - 1]) > PRECISION) uniqueGaps.push(g);
       }
       return uniqueGaps;
     },
@@ -351,14 +331,8 @@
     isPrimitiveClosed(prim, tolerance) {
       // Analytic shapes are closed by definition
       if (prim.type === 'circle' || prim.type === 'rectangle' || prim.type === 'obround') return true;
-
-      // Check if an ArcPrimitive is a full 360 degree circle
-      if (prim.type === 'arc') {
-        const dx = prim.startPoint.x - prim.endPoint.x;
-        const dy = prim.startPoint.y - prim.endPoint.y;
-        return dx * dx + dy * dy < tolerance * tolerance;
-      }
-
+      // An ArcPrimitive closes only as a full circle, which carries its ±2π
+      if (prim.type === 'arc') return Math.abs(GeometryTessellation.sweepOf(prim)) >= 2 * Math.PI;
       // Check standard PathPrimitives
       if (!prim.contours || prim.contours.length === 0) return false;
       const pts = prim.contours[0].points;
@@ -386,7 +360,6 @@
       const n = contour.points.length;
       contour.points.reverse();
       const curveIdMap = new Map();
-
       if (contour.arcSegments && contour.arcSegments.length > 0) {
         contour.arcSegments = contour.arcSegments.map((arc) => {
           let newCurveId = arc.curveId;
@@ -447,7 +420,6 @@
       }
       this.debug(`extractClosedLoops: ${closed.length} already closed, ${open.length} open segments`);
       if (open.length === 0) return { loops: closed, orphans: [] };
-
       const edges = [];
       const skipped = [];
       for (let i = 0; i < open.length; i++) {
@@ -465,14 +437,12 @@
         if (start && end) edges.push({ index: i, primitive: prim, start, end });
         else skipped.push(prim);
       }
-
       const uf = new UnionFind(edges.length);
       for (let i = 0; i < edges.length; i++) {
         for (let j = i + 1; j < edges.length; j++) {
           if (this.endpointsConnect(edges[i], edges[j], precision)) uf.union(i, j);
         }
       }
-
       const components = new Map();
       for (let i = 0; i < edges.length; i++) {
         const root = uf.find(i);
@@ -480,7 +450,6 @@
         components.get(root).push(i);
       }
       this.debug(`extractClosedLoops: ${components.size} connected component(s)`);
-
       const stitchedLoops = [];
       const orphans = [];
       for (const [, indices] of components) {
@@ -498,9 +467,7 @@
           this.debug(`  Component: ${componentPrims.length} segments → orphans`);
         }
       }
-
       const allOrphans = [...skipped, ...orphans];
-
       // Analyze gaps across ALL orphan segments so callers get accurate data.
       // Per-component analysis (inside mergeSegmentsIntoClosedPath) can be misleading when segments are split across multiple connected components.
       let orphanGaps = [];
@@ -508,7 +475,6 @@
         orphanGaps = this.analyzeSegmentGaps(allOrphans);
         this.debug(`${allOrphans.length} orphan segment(s), gaps: ${orphanGaps.map((g) => g.toFixed(4) + 'mm').join(', ') || 'none'}`);
       }
-
       return { loops: [...closed, ...stitchedLoops], orphans: allOrphans, orphanGaps };
     },
 
@@ -518,47 +484,46 @@
      */
     classifyCutoutTopology(rawLoops) {
       if (!rawLoops || rawLoops.length === 0) return [];
-
       // Ensure all loops are PathPrimitives before topology checks
-      const loops = rawLoops.map((loop) => (loop.type !== 'path' && GeometryUtils.primitiveToPath(loop)) || loop);
-
+      const loops = rawLoops.map(loop => loop.type !== 'path' && GeometryUtils.primitiveToPath(loop) || loop);
+      // Arcs are chords (endpoints only): area, winding and containment
+      // read the tessellated ring, never contour.points.
+      const ringOf = loop => {
+        const contour = loop.contours[0];
+        return contour.arcSegments?.length ? GeometryTessellation.contourArcsToPath(contour).points : contour.points;
+      };
       if (loops.length === 1) {
         const contour = loops[0].contours[0];
-        if (GeometryUtils.isClockwise(contour.points)) this.reverseContourWinding(contour);
+        if (GeometryUtils.isClockwise(ringOf(loops[0]))) this.reverseContourWinding(contour);
         contour.isHole = false;
         contour.nestingLevel = 0;
         return [{ loop: loops[0], isHole: false, parentIdx: null, depth: 0, originalIdx: 0 }];
       }
-
       const entries = loops.map((loop, idx) => {
-        const pts = loop.contours[0].points;
-        const absArea = Math.abs(GeometryUtils.calculateWinding(pts));
+        const ring = ringOf(loop);
+        const absArea = Math.abs(GeometryUtils.calculateWinding(ring));
         let rep = GeometryUtils.getRepresentativePoint(loop);
-
         // Safety: if centroid falls outside a concave polygon, use longest-edge midpoint
-        if (rep && !GeometryUtils.pointInPolygon(rep, pts)) {
-          let maxLenSq = 0, mid = rep;
-          for (let i = 0; i < pts.length; i++) {
-            const j = (i + 1) % pts.length;
-            const dx = pts[j].x - pts[i].x, dy = pts[j].y - pts[i].y;
+        if (rep && !GeometryUtils.pointInPolygon(rep, ring)) {
+          let maxLenSq = 0;
+          let mid = rep;
+          for (let i = 0; i < ring.length; i++) {
+            const j = (i + 1) % ring.length;
+            const dx = ring[j].x - ring[i].x;
+            const dy = ring[j].y - ring[i].y;
             const lenSq = dx * dx + dy * dy;
             if (lenSq > maxLenSq) {
               maxLenSq = lenSq;
-              mid = { x: (pts[i].x + pts[j].x) / 2, y: (pts[i].y + pts[j].y) / 2 };
+              mid = { x: (ring[i].x + ring[j].x) / 2, y: (ring[i].y + ring[j].y) / 2 };
             }
           }
           rep = mid;
         }
-
-        return {
-          loop, originalIdx: idx, absArea, rep, parentIdx: null, depth: 0,
-          bb: GeometryUtils.boundsOfPoints(pts) // containment prefilter below
-        };
+        // bb: containment prefilter below
+        return { loop, originalIdx: idx, absArea, rep, ring, parentIdx: null, depth: 0, bb: GeometryUtils.boundsOfPoints(ring) };
       });
-
       // Sort by area descending - entries[j] (j < i) is always >= entries[i]
       entries.sort((a, b) => b.absArea - a.absArea);
-
       // Find innermost containing parent for each loop.
       // BBox prefilter: a parent's bbox must contain the child's
       // representative point. For scattered loops (dense text: thousands
@@ -568,79 +533,74 @@
       for (let i = 1; i < entries.length; i++) {
         const rep = entries[i].rep;
         for (let j = i - 1; j >= 0; j--) {
-            const bb = entries[j].bb;
-            const outside = !bb || rep.x < bb.minX || rep.x > bb.maxX || rep.y < bb.minY || rep.y > bb.maxY;
-          if (!outside && GeometryUtils.pointInPolygon(rep, entries[j].loop.contours[0].points)) {
+          const bb = entries[j].bb;
+          const outside = !bb || rep.x < bb.minX || rep.x > bb.maxX || rep.y < bb.minY || rep.y > bb.maxY;
+          if (!outside && GeometryUtils.pointInPolygon(rep, entries[j].ring)) {
             entries[i].parentIdx = entries[j].originalIdx;
             entries[i].depth = entries[j].depth + 1;
             break;
           }
         }
       }
-
       // Classify and enforce winding
-      const results = entries.map((entry) => {
+      const results = entries.map(entry => {
         const isHole = entry.depth % 2 !== 0;
         const contour = entry.loop.contours[0];
-        const isCW = GeometryUtils.isClockwise(contour.points);
-        if ((isHole && !isCW) || (!isHole && isCW)) this.reverseContourWinding(contour);
+        const isCW = GeometryUtils.isClockwise(entry.ring);
+        if (isHole && !isCW || !isHole && isCW) this.reverseContourWinding(contour);
         contour.isHole = isHole;
         contour.nestingLevel = entry.depth;
-        return {
-          loop: entry.loop, isHole, parentIdx: entry.parentIdx,
-          depth: entry.depth, originalIdx: entry.originalIdx,
-        };
+        return { loop: entry.loop, isHole, parentIdx: entry.parentIdx, depth: entry.depth, originalIdx: entry.originalIdx };
       });
-
-      this.debug(`classifyCutoutTopology: ${results.filter((r) => !r.isHole).length} outer(s), ${results.filter((r) => r.isHole).length} hole(s)`);
+      this.debug(`classifyCutoutTopology: ${results.filter(r => !r.isHole).length} outer(s), ${results.filter(r => r.isHole).length} hole(s)`);
       return results;
     },
 
     // Compound assembly
 
-    // TODO(contour-order) - holes go first and the outer last here, while
-    // resolveCompoundContours and BaseOperationHandler.resolveContourTopology
-    // put the outer at index 0 (classifyCutoutTopology re-reads contours[0]).
-    // Merge the three reassemblies into one helper with one order, and let
-    // the toolpath stage decide cut order.
-    assembleCutoutCompounds(topologyResults) {
-      const outers = topologyResults.filter((r) => !r.isHole);
-      const holes = topologyResults.filter((r) => r.isHole);
-      const compounds = [];
-
-      for (const outer of outers) {
-        const children = holes.filter((h) => h.parentIdx === outer.originalIdx);
-        const contours = [];
-
-        // Push all the inner holes FIRST
-        for (const child of children) {
-          const hc = child.loop.contours[0];
-          contours.push({
-            points: hc.points,
-            isHole: true,
-            nestingLevel: 1,
-            parentId: null,
-            arcSegments: hc.arcSegments || [],
-            curveIds: hc.curveIds || [],
-          });
+    /**
+     * Groups classified loops into primitives: an outer with holes becomes
+     * one PathPrimitive, the outer at contours[0] (classifyCutoutTopology
+     * re-reads it) and its holes after it; an outer with no holes, and any
+     * hole without a parent, comes back through single(). Contour order
+     * carries no cut order: the optimizer's inside-first rule does that.
+     * @param {Array} topology - classifyCutoutTopology results
+     * @param {Object} [opts]
+     * @param {Function} [opts.properties] - outer result → compound properties
+     * @param {Function} [opts.single] - result → primitive for a lone loop
+     * @returns {Array<Object>}
+     */
+    assembleCompounds(topology, { properties = r => ({ ...r.loop.properties }), single = r => r.loop } = {}) {
+      const holes = topology.filter(t => t.isHole);
+      const out = [];
+      for (const outer of topology.filter(t => !t.isHole)) {
+        const children = holes.filter(h => h.parentIdx === outer.originalIdx);
+        const outerContour = outer.loop.contours[0];
+        outerContour.nestingLevel = 0;
+        if (children.length === 0) {
+          out.push(single(outer));
+          continue;
         }
-
-        // Push the outer boundary LAST
-        contours.push({
-          points: outer.loop.contours[0].points,
-          isHole: false,
-          nestingLevel: 0,
-          parentId: null,
-          arcSegments: outer.loop.contours[0].arcSegments || [],
-          curveIds: outer.loop.contours[0].curveIds || [],
+        const holeContours = children.map(c => {
+          const contour = c.loop.contours[0];
+          contour.nestingLevel = 1;
+          return contour;
         });
-
-        compounds.push(new PathPrimitive(contours, {
-          isCutout: true, fill: true, stroke: false, closed: true, polarity: 'dark',
-        }));
-        this.debug(`Compound cutout: ${children.length} hole(s) + 1 outer`);
+        out.push(new PathPrimitive([outerContour, ...holeContours], properties(outer)));
       }
-      return compounds;
+      for (const hole of holes) {
+        if (hole.parentIdx === null) out.push(single(hole));
+      }
+      return out;
+    },
+
+    /** Board cutouts: assembleCompounds with the cutout flags on every result. */
+    assembleCutoutCompounds(topologyResults) {
+      const cutout = () => ({ isCutout: true, fill: true, stroke: false, closed: true, polarity: 'dark' });
+      return this.assembleCompounds(topologyResults, {
+        properties: cutout,
+        single: r => new PathPrimitive([r.loop.contours[0]], cutout())
+      });
     },
 
     /**
@@ -656,11 +616,9 @@
       if (!primitive || primitive.type !== 'path') return [primitive];
       const contours = primitive.contours;
       if (!contours || contours.length < 2) return [primitive];
-
       // EAGLE-composited primitives carry nestingLevel from the
       // sequential compositing pipeline - don't re-derive.
       if (primitive.properties?.isComposited) return [primitive];
-
       // Explode each contour into a single-contour PathPrimitive.
       // Reset isHole so classifyCutoutTopology starts from scratch.
       const loops = contours.map((c) => new PathPrimitive([{
@@ -671,40 +629,18 @@
         nestingLevel: 0,
         parentId: null,
       }], { ...primitive.properties }));
-
       // Classify by containment (area rank + pointInPolygon)
       const topology = this.classifyCutoutTopology(loops);
-
       // If no nesting found, return corrected-winding loops
       if (!topology.some((t) => t.isHole)) return loops;
-
       // Reassemble: group holes under their parent outer
-      // TODO(contour-order) - same reassembly as assembleCutoutCompounds, opposite order.
-      const outers = topology.filter((t) => !t.isHole);
-      const holes = topology.filter((t) => t.isHole);
-      const compounds = [];
-      for (const outer of outers) {
-        const children = holes.filter((h) => h.parentIdx === outer.originalIdx);
-        // Outer contour first - classifyCutoutTopology reads contours[0]
-        // for any future re-analysis, so outer must be at index 0.
-        const newContours = [outer.loop.contours[0]];
-        for (const child of children) newContours.push(child.loop.contours[0]);
-        compounds.push(new PathPrimitive(newContours, { ...primitive.properties }));
-      }
-
-      // Orphan holes with no containing outer - keep as standalone
-      for (const hole of holes) {
-        if (hole.parentIdx === null) compounds.push(hole.loop);
-      }
-
+      const compounds = this.assembleCompounds(topology, { properties: () => ({ ...primitive.properties }) });
       return compounds.length > 0 ? compounds : [primitive];
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      if (data) console.log(`[GeometryTopology] ${message}`, data);
-      else console.log(`[GeometryTopology] ${message}`);
-    },
+      DebugLog.log('GeometryTopology', message, data);
+    }
   };
 
   ROOT.GeometryTopology = GeometryTopology;

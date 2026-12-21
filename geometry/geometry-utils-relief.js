@@ -159,7 +159,6 @@
         },
 
         emitProps: (phase, layerIndex) => ({
-          isRelief: true,
           role: 'relief_path',
           machiningPhase: phase,          // 'roughing' | 'finishing'
           // Raster emission is serpentine: the emission sequence
@@ -278,9 +277,7 @@
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[ReliefGenerator] ${message}`, data)
-           : console.log(`[ReliefGenerator] ${message}`);
+      DebugLog.log('ReliefGenerator', message, data);
     }
   };
 

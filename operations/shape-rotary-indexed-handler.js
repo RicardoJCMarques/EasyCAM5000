@@ -514,9 +514,7 @@
       const o = ctx.jobs[0].genOptions;
       const ix = ctx.jobs[0].ix;
       return {
-        generatedAt: Date.now(),
         toolDiameter: o.toolDiameter,
-        toolShape: o.toolShape,
         indexed: true,
         indexedFaceOrder: ix.faceOrder,
         rotaryAxisKind: ix.machineAxis,
@@ -536,7 +534,6 @@
           originX: ix.axialAxis === 'y' ? hm?.originY : hm?.originX
         },
         gridCols: hm?.cols,
-        gridRows: hm?.rows,
         cellSize: hm?.cellSize,
         // NOTE: no developedSpace, no refRadius - indexed plans
         // must NEVER route into convertDevelopedToRotary.

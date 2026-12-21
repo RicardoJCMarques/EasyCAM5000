@@ -1,6 +1,6 @@
 /*!
  * @file        easytrace5000/ui-core-trace.js
- * @description EasyTrace5000 UI orchestrator. Extends BaseAppUI for shared
+ * @description EasyTrace5000 UI orchestrator. Extends BaseCamUI for shared
  *              renderer, viewport, status, controls, and theme logic.
  *              Adds Trace-specific panels, fusion, board transforms, tooltips.
  * @author      Eltryus - Ricardo Marques
@@ -17,51 +17,44 @@
   const D = window.CAMConfig.defaults;
   const debugState = D.debug;
 
-  class EasyTraceUI extends BaseAppUI {
+  class EasyTraceUI extends BaseCamUI {
     constructor(ctrl) {
       super(ctrl);
       this.navTreePanel = null;
       this.traceOperationPanel = null;
-      this.scene = null;
+      // Shorthand refs - used heavily by board transform controls.
+      // core.scene is the canonical owner; these avoid ~30 long-form lookups.
+      this.scene = ctrl.core.scene;
     }
 
     get operationPanel() {
       return this.traceOperationPanel;
     }
 
-    async init() {
-      try {
-        // Shorthand refs - used heavily by board transform controls.
-        // core.scene is the canonical owner; these avoid ~30 long-form lookups.
-        this.scene = this.core.scene;
-        await this.initShared();
-        this.scene.addTransformListener(change => {
-          this.renderer.render();
-          if (debugState.enabled) this.debug(`[scene] transform change: ${change.action}`);
-        });
-        this.initTreePanel();
-        this.traceOperationPanel = new TraceOperationPanel(this);
-        this.traceOperationPanel.initBase({
-          core: this.core,
-          store: this.ctrl.parameterStore,
-          renderer: this.ctrl.inputRenderer,
-          appProfile:this.ctrl.appProfile});
-        // Board transforms: origin offset, rotation, mirror.
-        this.bindOriginFields('x-offset', 'y-offset');
-        const onClick = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
-        onClick('center-origin-btn', () => this.centerOrigin());
-        onClick('bottom-left-origin-btn', () => this.bottomLeftOrigin());
-        onClick('reset-origin-btn', () => this.revertOrigin());
-        onClick('apply-set-origin-btn', () => this.commitOrigin());
-        this.setupRotationControls();
-        this.setupMirrorControls();
-        this.debug('EasyTraceUI initialized');
-        return true;
-      } catch (error) {
-        console.error('UI initialization failed:', error);
-        this.setStatus(i18n.t('messages.view.uiInitFailed', { error }), 'error');
-        return false;
-      }
+    /** The tree, the operation panel and the board transforms. */
+    initViews() {
+      super.initViews();
+      this.scene.addTransformListener(change => {
+        this.renderer.render();
+        if (debugState.enabled) this.debug(`[scene] transform change: ${change.action}`);
+      });
+      this.initTreePanel();
+      this.traceOperationPanel = new TraceOperationPanel(this);
+      this.traceOperationPanel.initBase({
+        core: this.core,
+        store: this.ctrl.parameterStore,
+        renderer: this.ctrl.inputRenderer,
+        appProfile: this.ctrl.appProfile
+      });
+      // Board transforms: origin offset, rotation, mirror.
+      this.bindOriginFields('x-offset', 'y-offset');
+      const onClick = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
+      onClick('center-origin-btn', () => this.centerOrigin());
+      onClick('bottom-left-origin-btn', () => this.bottomLeftOrigin());
+      onClick('reset-origin-btn', () => this.revertOrigin());
+      onClick('apply-set-origin-btn', () => this.commitOrigin());
+      this.setupRotationControls();
+      this.setupMirrorControls();
     }
 
     // ────────────────────────────────────────────────────────────────────
@@ -225,7 +218,10 @@
       this.updateStatistics();
     }
 
-    onThemeChanged() { super.onThemeChanged(); this.rebuildLayers(); }
+    onThemeChanged() {
+      super.onThemeChanged();
+      this.rebuildLayers();
+    }
 
     onLocaleChanged() {
       super.onLocaleChanged();
@@ -238,14 +234,16 @@
       if (this.core.geometryProcessor) this.core.geometryProcessor.clearCachedStates();
       const fusionOptions = { enableArcReconstruction: this.renderer.options.enableArcReconstruction };
       this.debug('performFusion()', fusionOptions);
-
       try {
         const fused = [];
+        // fuseGeometry keeps only its latest input's preprocessed state, so
+        // each operation's is collected before the next one replaces it.
+        const preprocessed = [];
         for (const operation of this.core.operations) {
           if (operation.type !== 'isolation' && operation.type !== 'clearing') continue;
           if (!operation.primitives?.length) continue;
-
           const result = await this.core.geometryProcessor.fuseGeometry(operation.primitives, fusionOptions);
+          preprocessed.push(this.core.geometryProcessor.cachedStates.preprocessedGeometry ?? []);
           for (const p of result) {
             p.properties ||= {};
             p.properties.operationType = operation.type;
@@ -255,10 +253,9 @@
           }
           fused.push(...result);
         }
-
-        if (this.renderer.options.showPreprocessed) this.addPreprocessedLayer();
+        if (this.renderer.options.showPreprocessed) this.addPreprocessedLayer(preprocessed.flat());
         else this.addFusedLayer(fused);
-        this.addSourceLayers((op) => op.type !== 'isolation' && op.type !== 'clearing');
+        this.addSourceLayers(op => op.type !== 'isolation' && op.type !== 'clearing');
       } catch (error) {
         console.error('Fusion error:', error);
         this.setStatus(i18n.t('messages.view.fusionFailed', { error }), 'error');
@@ -266,23 +263,24 @@
       }
     }
 
-    addPreprocessedLayer() {
-      const allPreprocessed = this.core.geometryProcessor?.cachedStates.preprocessedGeometry;
-      if (!allPreprocessed?.length) return;
+    /**
+     * One layer per copper operation of the state fusion starts from:
+     * strokes as polygons, before any union.
+     * @param {Array} preprocessed - every fused operation's preprocessed primitives
+     */
+    addPreprocessedLayer(preprocessed) {
+      if (preprocessed.length === 0) return;
       const byOperation = new Map();
-      allPreprocessed.forEach(p => {
+      preprocessed.forEach(p => {
         const opId = p.properties?.operationId || p._originalOperationId;
-        if (opId) { if (!byOperation.has(opId)) byOperation.set(opId, []); byOperation.get(opId).push(p); }
+        if (opId) {
+          if (!byOperation.has(opId)) byOperation.set(opId, []);
+          byOperation.get(opId).push(p);
+        }
       });
       byOperation.forEach((primitives, opId) => {
         const operation = this.core.store.getOperation(opId);
-        if (operation) this.renderer.addLayer(window.LayerNaming.preprocessed(opId), primitives, {
-          type: operation.type,
-          visible: true,
-          color: operation.color,
-          isPreprocessed: true,
-          zIndex: this.getLayerZIndex(operation.type, { operationType: operation.type })
-        });
+        if (operation) this.renderer.addLayer(window.LayerNaming.preprocessed(opId), primitives, { type: operation.type, visible: true, color: operation.color, isPreprocessed: true, zIndex: this.getLayerZIndex(operation.type, { operationType: operation.type }) });
       });
     }
 
@@ -346,7 +344,6 @@
         if (operation.offsets?.length > 0) {
           const isLaser = this.core.machineClassOf(operation) === 'laser';
           const isCombined = operation.offsets[0]?.metadata?.offset?.combined || isLaser;
-
           if (isCombined) {
             const allPrimitives = operation.offsets.flatMap(o => o.primitives || []);
             if (allPrimitives.length > 0) {
@@ -380,7 +377,6 @@
             });
           }
         }
-
         // Preview layer
         if (operation.preview?.primitives?.length > 0) {
           const layerName = window.LayerNaming.preview(operation.id);

@@ -24,7 +24,8 @@ body:
       options:
         - EasyTrace5000 (PCB)
         - EasyShape5000 (CNC routing)
-        - Both / not sure
+        - EasyView5000 (G-code viewer)
+        - More than one / not sure
     validations:
       required: true
   

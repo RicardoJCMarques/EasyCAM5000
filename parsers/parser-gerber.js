@@ -418,29 +418,69 @@
       return primitives;
     }
 
-    /** Evaluates a macro parameter expression, substituting variables */
+    /** Evaluates a macro parameter expression, substituting variables. */
     evaluateMacroParam(param, variables) {
       if (typeof param === 'number') return param;
-
-      let expr = String(param);
-
       // Sanitize 'X' or 'x' into standard multiplication operators
-      expr = expr.replace(/[xX]/g, '*');
-
+      let expr = String(param).replace(/[xX]/g, '*');
       // Substitute $N variables
       expr = expr.replace(/\$(\d+)/g, (match, num) => {
         const idx = parseInt(num) - 1;
         return variables[idx] !== undefined ? variables[idx] : 0;
       });
-
-      // Handle simple arithmetic: +, -, *, /
-      // Use Function for safe evaluation of numeric expressions
-      try {
-        // Only allow numbers, operators, parentheses, and whitespace
-        if (!/^[\d\s.+\-*/()]+$/.test(expr)) {
-          return parseFloat(expr) || 0;
+      // Only numbers, operators, parentheses and whitespace are arithmetic
+      if (!/^[\d\s.+\-*/()]+$/.test(expr)) return parseFloat(expr) || 0;
+      // Recursive descent over + - * / and parentheses, signs included: no eval, so the page's
+      // Content Security Policy can forbid it
+      const NUMBER = /\d+\.?\d*|\.\d+/y;
+      let at = 0;
+      const skip = () => {
+        while (at < expr.length && expr.charCodeAt(at) <= 32) at++;
+      };
+      const factor = () => {
+        skip();
+        const c = expr[at];
+        if (c === '+' || c === '-') {
+          at++;
+          return c === '-' ? -factor() : factor();
         }
-        return Function('"use strict"; return (' + expr + ')')();
+        if (c === '(') {
+          at++;
+          const value = sum();
+          skip();
+          if (expr[at] !== ')') throw new Error('unclosed parenthesis');
+          at++;
+          return value;
+        }
+        NUMBER.lastIndex = at;
+        const match = NUMBER.exec(expr);
+        if (!match) throw new Error('number expected');
+        at = NUMBER.lastIndex;
+        return parseFloat(match[0]);
+      };
+      const product = () => {
+        let value = factor();
+        for (skip(); expr[at] === '*' || expr[at] === '/'; skip()) {
+          const op = expr[at++];
+          const next = factor();
+          value = op === '*' ? value * next : value / next;
+        }
+        return value;
+      };
+      const sum = () => {
+        let value = product();
+        for (skip(); expr[at] === '+' || expr[at] === '-'; skip()) {
+          const op = expr[at++];
+          const next = product();
+          value = op === '+' ? value + next : value - next;
+        }
+        return value;
+      };
+      try {
+        const value = sum();
+        skip();
+        if (at < expr.length) throw new Error('trailing characters');
+        return value;
       } catch (e) {
         return parseFloat(expr) || 0;
       }
@@ -663,42 +703,19 @@
       const lines = shapes.filter(s => s.type === 'line');
       const polygons = shapes.filter(s => s.type === 'polygon');
 
-      // Obround Macro Pattern (2 Circles + 1 Line)
+      // Obround Macro Pattern (2 Circles + 1 Line): a stadium between the two
+      // circle centres, handed to the plotter as an analytic obround.
       if (circles.length === 2 && lines.length === 1) {
-        const c1 = circles[0];
-        const c2 = circles[1];
-        const dx = c2.x - c1.x;
-        const dy = c2.y - c1.y;
-        const angle = Math.atan2(dy, dx);
+        const [c1, c2] = circles;
         const radius = Math.max(c1.radius, c2.radius);
-
-        let arc1Id = null;
-        let arc2Id = null;
-        if (ROOT.globalCurveRegistry) {
-          arc1Id = ROOT.globalCurveRegistry.register({
-            type: 'arc', center: { x: c2.x, y: c2.y }, radius: radius,
-            startAngle: angle - Math.PI / 2, endAngle: angle + Math.PI / 2,
-            clockwise: false, source: 'macro_obround_cap2'
-          });
-          arc2Id = ROOT.globalCurveRegistry.register({
-            type: 'arc', center: { x: c1.x, y: c1.y }, radius: radius,
-            startAngle: angle + Math.PI / 2, endAngle: angle + 3 * Math.PI / 2,
-            clockwise: false, source: 'macro_obround_cap1'
-          });
-        }
-
-        // Exactly 4 boundary points; the arcs connect them.
-        const p1 = { x: c2.x + radius * Math.cos(angle - Math.PI/2), y: c2.y + radius * Math.sin(angle - Math.PI/2), curveId: arc1Id };
-        const p2 = { x: c2.x + radius * Math.cos(angle + Math.PI/2), y: c2.y + radius * Math.sin(angle + Math.PI/2), curveId: arc1Id };
-        const p3 = { x: c1.x + radius * Math.cos(angle + Math.PI/2), y: c1.y + radius * Math.sin(angle + Math.PI/2), curveId: arc2Id };
-        const p4 = { x: c1.x + radius * Math.cos(angle - Math.PI/2), y: c1.y + radius * Math.sin(angle - Math.PI/2), curveId: arc2Id };
-        const points = [p1, p2, p3, p4];
-        const arcSegments = [
-          { startIndex: 0, endIndex: 1, center: { x: c2.x, y: c2.y }, radius: radius, startAngle: angle - Math.PI/2, endAngle: angle + Math.PI/2, clockwise: false, curveId: arc1Id },
-          { startIndex: 2, endIndex: 3, center: { x: c1.x, y: c1.y }, radius: radius, startAngle: angle + Math.PI/2, endAngle: angle + 3 * Math.PI/2, clockwise: false, curveId: arc2Id }
-        ];
-
-        return { shape: 'polygon', points, arcSegments };
+        const length = Math.hypot(c2.x - c1.x, c2.y - c1.y);
+        return {
+          shape: 'obround',
+          position: { x: (c1.x + c2.x) / 2, y: (c1.y + c2.y) / 2 },
+          width: length + 2 * radius,
+          height: 2 * radius,
+          rotation: Math.atan2(c2.y - c1.y, c2.x - c1.x)
+        };
       }
 
       // Rounded Rectangle Macro Pattern (4 Circles + 4 Lines or 1 Poly)
@@ -873,17 +890,6 @@
           } 
           else if (opMode === 'DRAW') {
             if (!this.state.inRegion) {
-              // Check for Old zero-length trace segments there used were considered Flashes
-              const strictEpsilon = C.precision.epsilon; 
-              const isZeroLengthDraw = Math.abs(this.state.position.x - pos.x) <= strictEpsilon &&
-                Math.abs(this.state.position.y - pos.y) <= strictEpsilon;
-              if (isZeroLengthDraw) {
-                this.debug(`Detected strict zero-length draw at (${pos.x}, ${pos.y}). Treating as a flash.`);
-                this.createFlash(pos);
-                this.state.position = pos;
-                break;
-              }
-
               // Parse arc offsets if present
               let arcData = null;
               if (command.params.i !== undefined || command.params.j !== undefined) {
@@ -897,7 +903,20 @@
                   this.stats.coordinatesParsed++;
                 }
               }
-
+              // A zero-length draw is a flash, as old files wrote them, unless it is an arc round a
+              // centre: an arc whose ends meet is a full circle (multi-quadrant mode).
+              const strictEpsilon = C.precision.epsilon;
+              const isZeroLengthDraw =
+                Math.abs(this.state.position.x - pos.x) <= strictEpsilon &&
+                Math.abs(this.state.position.y - pos.y) <= strictEpsilon;
+              const isArc = this.state.interpolation === 'cw_arc' || this.state.interpolation === 'ccw_arc';
+              const isFullCircle = isArc && Math.hypot(arcData?.i ?? 0, arcData?.j ?? 0) > strictEpsilon;
+              if (isZeroLengthDraw && !isFullCircle) {
+                this.debug(`Detected strict zero-length draw at (${pos.x}, ${pos.y}). Treating as a flash.`);
+                this.createFlash(pos);
+                this.state.position = pos;
+                break;
+              }
               this.createTrace(this.state.position, pos, arcData);
             } else {
               if (this.state.regionPoints.length === 0) this.state.regionPoints.push({ ...this.state.position });
@@ -927,11 +946,15 @@
                       source: 'gerber_region'
                     });
                     if (curveId) {
+                      // The arc's END vertex owns it (segmentIndex 1). Its start is tagged
+                      // only so simplification keeps it; segmentIndex 0 marks it as a start,
+                      // so finalizeRegion draws no arc into it.
                       regionPt.curveId = curveId;
-                      // Tag the preceding point (arc start) so the segment is bounded
+                      regionPt.segmentIndex = 1;
                       const lastPt = this.state.regionPoints[this.state.regionPoints.length - 1];
                       if (lastPt && !lastPt.curveId) {
                         lastPt.curveId = curveId;
+                        lastPt.segmentIndex = 0;
                       }
                     }
                   }
@@ -1051,28 +1074,27 @@
       const last = finalPoints[finalPoints.length - 1];
       if (Math.abs(first.x - last.x) > PRECISION || Math.abs(first.y - last.y) > PRECISION) finalPoints.push({ ...first });
 
-      // Build arcSegments array from curveId-tagged vertices
+      // Build arcSegments: an arc ends at each vertex tagged as an arc end
+      // (segmentIndex 1); arc starts carry segmentIndex 0 and draw nothing.
       const arcSegments = [];
       const uniqueCurveIds = new Set();
 
       for (let i = 1; i < finalPoints.length; i++) {
         const pt = finalPoints[i];
-        if (pt.curveId && pt.curveId > 0 && ROOT.globalCurveRegistry) {
-          const curve = ROOT.globalCurveRegistry.getCurve(pt.curveId);
-          if (curve) {
-            arcSegments.push({
-              startIndex: i - 1,
-              endIndex: i,
-              center: curve.center,
-              radius: curve.radius,
-              startAngle: curve.startAngle,
-              endAngle: curve.endAngle,
-              clockwise: curve.clockwise,
-              curveId: pt.curveId
-            });
-            uniqueCurveIds.add(pt.curveId);
-          }
-        }
+        if (!(pt.curveId > 0) || pt.segmentIndex !== 1 || !ROOT.globalCurveRegistry) continue;
+        const curve = ROOT.globalCurveRegistry.getCurve(pt.curveId);
+        if (!curve) continue;
+        arcSegments.push({
+          startIndex: i - 1,
+          endIndex: i,
+          center: curve.center,
+          radius: curve.radius,
+          startAngle: curve.startAngle,
+          endAngle: curve.endAngle,
+          clockwise: curve.clockwise,
+          curveId: pt.curveId
+        });
+        uniqueCurveIds.add(pt.curveId);
       }
 
       // Create contour/region structures
@@ -1284,6 +1306,8 @@
                 flash.shape = 'polygon';
                 flash.points = polyData;
               }
+            } else if (polyData.shape === 'obround') {
+              Object.assign(flash, polyData);
             } else {
               flash.shape = polyData.shape || 'polygon';
               flash.points = polyData.points;

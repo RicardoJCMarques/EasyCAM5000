@@ -10,32 +10,12 @@
  */
 
 (function() {
-    'use strict';
+  'use strict';
 
-  const D = window.CAMConfig.defaults;
-
+  const ROOT = globalThis;
   // Held in a constant, not written into fetch(): build.js embeds the
   // library in dist, deletes the file, and checks every fetch('…json') literal.
   const TOOLS_URL = '../tools/tools.json';
-
-  /**
-   * Per tool type: the geometry it requires and the relief/rotary tip shape
-   * it seeds (reliefToolShape, rotaryToolShape; null leaves them alone).
-   * Sizes are mm, angles degrees. `diameter` is always the widest cutting
-   * diameter. tools.json _schema documents the same rules for library
-   * authors.
-   */
-  const TYPES = {
-    flat: { geometry: ['diameter'], shape: 'flat' },
-    ball: { geometry: ['diameter'], shape: 'ball' },
-    bull: { geometry: ['diameter', 'cornerRadius'], shape: 'bull' },
-    corn: { geometry: ['diameter'], shape: 'flat' },
-    drill: { geometry: ['diameter'], shape: null },
-    vbit: { geometry: ['diameter', 'tipDiameter', 'angle'], shape: null, tapered: true },
-    taperedBall: { geometry: ['diameter', 'tipDiameter', 'halfAngle'], shape: null, tapered: true }
-  };
-
-  const GEOMETRY_OPTIONAL = ['effectiveDiameter', 'flutes', 'pointAngle', 'cuttingLength', 'shankDiameter', 'totalLength', 'holderDiameter', 'holderStickout'];
   const CUTTING_REQUIRED = ['feedRate', 'plungeRate', 'spindleSpeed'];
 
   /**
@@ -146,24 +126,9 @@
       const fail = (key, values) => { throw refuse(key, values); };
       const positive = v => typeof v === 'number' && v > 0;
       if (typeof tool?.id !== 'string' || tool.id === '') fail('missingId');
-      const spec = TYPES[tool.type];
-      if (!spec) fail('unknownType', { type: String(tool.type), types: { list: Object.keys(TYPES), type: 'unit' } });
       if (tool.name != null && (typeof tool.name !== 'string' || tool.name.trim() === '')) fail('name');
-      const g = tool.geometry;
-      if (g === null || typeof g !== 'object') fail('missingGeometry');
-      for (const field of spec.geometry) {
-        if (!positive(g[field])) fail('positive', { field: `geometry.${field}` });
-      }
-      for (const field of GEOMETRY_OPTIONAL) {
-        if (g[field] != null && !positive(g[field])) fail('positive', { field: `geometry.${field}` });
-      }
-      if (tool.type === 'bull' && g.cornerRadius > g.diameter / 2) fail('cornerRadius');
-      if (tool.type === 'vbit' && g.angle >= 180) fail('vbitAngle');
-      if (tool.type === 'taperedBall' && g.halfAngle >= 90) fail('halfAngle');
-      if (spec.tapered && g.tipDiameter > g.diameter) fail('tipWider');
-      if (g.effectiveDiameter > g.diameter) fail('effectiveWider');
-      if ((g.holderDiameter == null) !== (g.holderStickout == null)) fail('holderPair');
-      if (g.holderDiameter != null && !(g.shankDiameter > 0 && g.cuttingLength > 0)) fail('holderNeeds');
+      const geometry = ToolProfile.validateGeometry(tool.type, tool.geometry);
+      if (geometry) fail(geometry.key, geometry.values);
       const c = tool.cutting;
       if (c === null || typeof c !== 'object') fail('missingCutting');
       for (const field of CUTTING_REQUIRED) {
@@ -215,41 +180,7 @@
     // ────────────────────────────────────────────────────────────────────
 
     static isTapered(tool) {
-      return TYPES[tool?.type]?.tapered === true;
-    }
-
-    /**
-     * Three tool sizes, and every consumer names the one it means:
-     *  diameter  - the widest the tool cuts, in every form. A V-carve's
-     *              reach clamp reads it.
-     *  effective - the width a tapered bit cuts at engraving depth.
-     *              DECLARED per tool, not derived: it depends on how deep
-     *              the operator runs and on how the bit was ground.
-     *              Operations with toolSizing 'effective' read it.
-     *  tipRadius - the flat or ball at the very tip. V-carve only.
-     * For a straight bit the first two are the same number.
-     * angle is the included angle (twice a tapered ball's halfAngle),
-     * cornerRadius a bull nose's, shape the relief/rotary tip shape. Each
-     * is null where the type has none.
-     * @returns {Object|null}
-     */
-    getToolSizes(toolId) {
-      const tool = this.getTool(toolId);
-      if (!tool) return null;
-      const g = tool.geometry;
-      const tapered = ToolLibrary.isTapered(tool);
-      let angle = null;
-      if (tool.type === 'vbit') angle = g.angle;
-      else if (tool.type === 'taperedBall') angle = 2 * g.halfAngle;
-      return {
-        tapered,
-        diameter: g.diameter,
-        effective: tapered ? g.effectiveDiameter ?? g.tipDiameter : g.diameter,
-        tipRadius: (g.tipDiameter ?? 0) / 2,
-        angle,
-        cornerRadius: tool.type === 'bull' ? g.cornerRadius : null,
-        shape: TYPES[tool.type].shape
-      };
+      return ToolProfile.TYPES[tool?.type]?.tapered === true;
     }
 
     /**
@@ -276,12 +207,9 @@
     }
 
     debug(message, data = null) {
-      if (!D.debug.enabled) return;
-      data !== null
-        ? console.log(`[ToolLibrary] ${message}`, data)
-        : console.log(`[ToolLibrary] ${message}`);
+      DebugLog.log('ToolLibrary', message, data);
     }
   }
 
-  window.ToolLibrary = ToolLibrary;
+  ROOT.ToolLibrary = ToolLibrary;
 })();

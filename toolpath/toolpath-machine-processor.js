@@ -14,9 +14,7 @@
 
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
 
   class MachineProcessor {
     constructor(core) {
@@ -36,8 +34,8 @@
      * Z-lifts when the plan carries tab metadata.
      * @param {Object} [runOpts]
      * @param {boolean} [runOpts.convertRotary=true] - false = leave
-     *        developed plans in developed space (3D preview path: the
-     *        viewer wraps them itself and must not receive A words).
+     *  developed plans in developed space (3D preview path: the viewer
+     *  wraps them itself and must not receive A words).
      */
     processPlans(toolpathPlans, context, initialPos, runOpts = {}) {
       this.warnings = [];
@@ -274,7 +272,7 @@
         }
         // Standard contour with depth expansion
         const linkType = meta.optimization?.linkType || 'rapid';
-        const depthLevels = meta.depthLevels || [meta.cutDepth || 0];
+        const depthLevels = meta.depthLevels?.length ? meta.depthLevels : [meta.cutDepth || 0];
         const entryPoint = meta.optimization?.optimizedEntryPoint || meta.entryPoint;
         // Connection move to this plan's entry
         const connectionPlan = new ToolpathPlan('connection');
@@ -352,7 +350,7 @@
               machineReadyPlans.push(plungePlan);
             }
             this.currentPosition.z = plungeZ;
-          } else if (meta.perLevelReturn === 'retract') {
+          } else if (meta.perLevelReturn === 'retract' || Math.hypot(this.currentPosition.x - entryPoint.x, this.currentPosition.y - entryPoint.y) > PRECISION) {
             // A welded chain ends at its innermost ring. Feeding
             // straight back to the entry at the NEW depth would
             // cut a slot across the pocket, so lift, rapid over
@@ -774,11 +772,12 @@
     /**
      * Expands a drill mill macro plan into a complete machine-ready cutting sequence.
      * Both entry types follow the same depth-staged pattern:
-     *   For each depth: descend inner ring → cleanup inner → step out → cleanup outer → step back
+     *  For each depth: descend inner ring → cleanup inner → step out → cleanup outer → step back
+     * With a helix entry the inner cleanup runs at the bottom only: every
+     * level's helix sweeps that ring again, deeper.
      */
     generateDrillMillMacro(purePlan) {
       if (purePlan.metadata.slotMacro) return this.generateSlotMillMacro(purePlan);
-
       const machinePlan = new ToolpathPlan(purePlan.operationId);
       Object.assign(machinePlan.metadata, purePlan.metadata);
       const rings = purePlan.metadata.concentricRings; // [innermost, ..., outermost]
@@ -829,6 +828,10 @@
               const ringEntryX = ring.center.x + ring.radius * Math.cos(currentAngle);
               const ringEntryY = ring.center.y + ring.radius * Math.sin(currentAngle);
               machinePlan.addLinear(ringEntryX, ringEntryY, targetZ, feedRate);
+            } else if (useHelix && d < depthLevels.length - 1) {
+              // The next level's helix sweeps this ring deeper and takes the ramp's
+              // crest with it: only the bottom needs a flat pass.
+              continue;
             }
             // Run the 360 clear starting exactly from the current angle
             this.fullCircleAtDepth(machinePlan, ring, currentAngle, targetZ, feedRate, arcCW);
@@ -890,8 +893,7 @@
       const startY = center.y + radius * Math.sin(startAngle);
       const i_val = center.x - startX;
       const j_val = center.y - startY;
-      // Passing null for X and Y to force the post-processor to output a perfect 360° circle (G2 I... J...)
-      machinePlan.addArc(null, null, depth, i_val, j_val, arcCW, feedRate);
+      machinePlan.addArc(startX, startY, depth, i_val, j_val, arcCW, feedRate);
     }
 
     /**
@@ -1201,7 +1203,6 @@
           link.metadata.synthetic = true;
           link.metadata.rotaryAxisWord = wantWord;
           link.metadata.rotaryInverseTime = false;
-          link.metadata.indexLink = true;
           // Carry the wrap frame so the preview's walkPlans latches
           // it even on the pre-face-0 index move (display only).
           link.metadata.indexedApothem = meta.indexedApothem;
@@ -1267,7 +1268,7 @@
       return indexed.length;
     }
 
-    // TODO(rotary-2.5d): profile, pocket, engrave and V-carve in rotary space - flat SVG
+    // TODO(rotary-2.5d) - profile, pocket, engrave and V-carve in rotary space - flat SVG
     // geometry laid out in developed coordinates (x = axial, y = arc at the blank radius)
     // and wrapped by this conversion. Trigger: the scene can place 2D geometry in the
     // rotary frame
@@ -1283,12 +1284,11 @@
      * Feed under G93: F = feed / L with L the true tool-tip length
      * L = √(dAxial² + dz² + (Δθ·Rtip)²),  Rtip = refR + z_dev computed
      * in the DEVELOPED frame. F clamps to maxInverseTime.
-     *
      * A accumulates and is never wrapped; optimizer reversal just runs
      * it backwards, which is legal.
      * @param {Object} [cursor] - {x,y,z} DEVELOPED-frame cursor carried
-     *        across plans so the first command of each chain (the
-     *        plunge) still has a predecessor for the G93 conversion.
+     *  across plans so the first command of each chain (the plunge) still
+     *  has a predecessor for the G93 conversion.
      */
     convertDevelopedToRotary(plan, refR, opts = {}, cursor = null) {
       const linear = opts.route === 'a-linear';
@@ -1347,9 +1347,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[MachineProcessor] ${message}`, data)
-           : console.log(`[MachineProcessor] ${message}`);
+      DebugLog.log('MachineProcessor', message, data);
     }
   }
 

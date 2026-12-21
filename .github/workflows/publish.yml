@@ -5,13 +5,13 @@ on:
       - main
   workflow_dispatch:
 
-# The job only reads the repository; the site goes out over FTP.
+# The job only reads the repository; the site goes out over SSH.
 permissions:
   contents: read
 
 concurrency:
   group: deploy-main
-  # Queue, never cancel: a cancelled FTP sync leaves the site half-uploaded.
+  # Queue, never cancel: a cancelled rsync leaves the site half-uploaded.
   cancel-in-progress: false
 
 jobs:
@@ -22,6 +22,9 @@ jobs:
       # The comment names the version the SHA was taken from.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
+          # Fetch full commit history so build.js can read past language pack
+          # commits for the language tools.
+          fetch-depth: 0
           # Keeps the job's token out of .git/config, where any later
           # step could read it.
           persist-credentials: false
@@ -41,15 +44,22 @@ jobs:
           npm ci
           node .github/scripts/build.js --src . --dist ./dist --minify
 
-      # 2. Deploy: Upload dist folder via FTP
-      - name: FTP Deploy
-        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ./dist/
-          server-dir: /
-          exclude: |
-            **/.git*
-            **/.DS_Store
+      # 2. Deploy: mirror the dist folder over rsync/SSH
+      - name: Deploy via rsync
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_REMOTE_PATH: ${{ secrets.SSH_REMOTE_PATH }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          rsync -rlptz --delete \
+            --exclude='.git*' \
+            --exclude='.DS_Store' \
+            -e "ssh -i ~/.ssh/id_deploy -p $SSH_PORT -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            ./dist/ "$SSH_USER@$SSH_HOST:$SSH_REMOTE_PATH/"

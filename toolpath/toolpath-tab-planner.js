@@ -16,6 +16,11 @@
   const C = ROOT.CAMConfig.constants;
   const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
+  // Tab layouts scored: evenly spaced from phase 0, then from a phase
+  // centred on each of the longest straights, and the best one kept. A
+  // fixed candidate list, each scored once; the cap bounds the cost on
+  // dense outlines.
+  const TAB_PHASE_CANDIDATES = 64;
 
   /** Calculates and returns tab positions (start/end distances) along a closed contour. */
   class ToolpathTabPlanner {
@@ -48,53 +53,71 @@
       return motionCommands;
     }
 
-    /**  Determine tab locations along the path perimeter. */
-    // TODO(tab-boundary-wrap) - When a tab wraps around the contour seam,
-    // handleBoundary splits it into two sub-tabs. But the overlap check in the
-    // equidistant placement loop runs BEFORE wrappedTabs are pushed into placedTabs,
-    // so subsequent proposals don't see the split segments.
-    // TODO(tab-spatial-distribution) - Priority 1 placement centers tabs on the
-    // longest straight segments (sorted by length, not spatial position). Two adjacent
-    // long segments get tabs back-to-back. Consider a minimum angular/distance
-    // separation constraint between Priority 1 tabs.
+    /**
+     * Tab ranges [start, end] along the contour, sorted by start.
+     * Tabs start evenly spaced; each one then slides onto the nearest
+     * straight segment that can hold it, if one is within reach
+     * (tabs.snapReach of the spacing, capped so neighbours never touch).
+     * The phase of the even layout is chosen to put the most tabs on
+     * straights; a tab centred on one of the longest straights is always
+     * a candidate. A tab that finds no straight stays on its arc or
+     * corner (splitGeometryByRanges cuts arcs at tab ends), and a tab
+     * over the seam splits in two (handleBoundary).
+     */
     calculateTabRanges(segments, tabCount, tabWidth, totalLength) {
-      const tabHalfWidth = tabWidth / 2;
-      let remainingTabs = tabCount;
-      const placedTabs = [];
-      // Find qualifying straight segments (linear and long enough)
-      const straightSegments = segments.filter(s => s.type === 'linear' && s.length >= D.toolpath.tabs.minTabLength).sort((a, b) => b.length - a.length);
-      // Priority 1: Place tabs centered on longest straight segments
-      const tabsOnStraight = Math.min(remainingTabs, straightSegments.length);
-      for (let i = 0; i < tabsOnStraight; i++) {
-        const segment = straightSegments[i];
-        const centerDist = segment.startDistance + segment.length / 2;
-        placedTabs.push({
-          start: centerDist - tabHalfWidth,
-          end: centerDist + tabHalfWidth
-        });
-        remainingTabs--;
-      }
-      // Priority 2: Equidistant placement for remaining tabs
-      if (remainingTabs > 0) {
-        const totalSlots = placedTabs.length + remainingTabs;
-        const spacing = totalLength / totalSlots;
-        for (let i = 0; i < totalSlots && remainingTabs > 0; i++) {
-          const centerDist = (spacing / 2) + (i * spacing);
-          const proposedStart = centerDist - tabHalfWidth;
-          const proposedEnd = centerDist + tabHalfWidth;
-          // Check overlap with already-placed tabs
-          const overlaps = placedTabs.some(tab =>
-            tab.start < proposedEnd + PRECISION &&
-            tab.end > proposedStart - PRECISION
-          );
-          if (!overlaps) {
-            const wrappedTabs = this.handleBoundary({start: proposedStart, end: proposedEnd}, totalLength);
-            placedTabs.push(...wrappedTabs);
-            remainingTabs--;
+      const cfg = D.toolpath.tabs;
+      const half = tabWidth / 2;
+      const spacing = totalLength / tabCount;
+      // Two neighbours sliding toward each other stay at least a tab apart.
+      const reach = Math.max(0, Math.min(spacing * cfg.snapReach, (spacing - tabWidth) / 2));
+      // Tab-centre intervals that keep a whole tab on one straight segment.
+      const windows = segments
+        .filter(s => s.type === 'linear' && s.length >= Math.max(cfg.minTabLength, tabWidth))
+        .map(s => ({ from: s.startDistance + half, to: s.endDistance - half, length: s.length }));
+      const wrap = d => ((d % totalLength) + totalLength) % totalLength;
+      // Nearest centre on any straight, measured around the closed contour.
+      const snap = target => {
+        let best = null;
+        for (const w of windows) {
+          for (const t of [target - totalLength, target, target + totalLength]) {
+            const pos = Math.min(w.to, Math.max(w.from, t));
+            const dist = Math.abs(t - pos);
+            if (!best || dist < best.dist) best = { pos, dist, length: w.length };
           }
         }
+        return best;
+      };
+      const layout = phase => {
+        const result = { centres: [], onStraight: 0, shift: 0, straightLength: 0 };
+        for (let k = 0; k < tabCount; k++) {
+          const target = wrap(phase + k * spacing);
+          const hit = snap(target);
+          if (hit && hit.dist <= reach + PRECISION) {
+            result.centres.push(hit.pos);
+            result.onStraight++;
+            result.shift += hit.dist;
+            result.straightLength += hit.length;
+          } else {
+            result.centres.push(target);
+          }
+        }
+        return result;
+      };
+      // Most tabs on straights, then the least sliding, then longer straights.
+      const better = (a, b) => {
+        if (a.onStraight !== b.onStraight) return a.onStraight > b.onStraight;
+        if (Math.abs(a.shift - b.shift) > PRECISION) return a.shift < b.shift;
+        return a.straightLength > b.straightLength;
+      };
+      let best = layout(0);
+      const longest = [...windows].sort((a, b) => b.length - a.length).slice(0, TAB_PHASE_CANDIDATES);
+      for (const w of longest) {
+        const candidate = layout(wrap((w.from + w.to) / 2));
+        if (better(candidate, best)) best = candidate;
       }
-      return placedTabs.filter(t => (t.end - t.start) > PRECISION).sort((a, b) => a.start - b.start);
+      return best.centres
+        .flatMap(c => this.handleBoundary({ start: c - half, end: c + half }, totalLength))
+        .sort((a, b) => a.start - b.start);
     }
 
     /** Create new MotionCommand segments, splitting existing ones where a tab starts or ends. */
@@ -175,14 +198,11 @@
       const radius = Math.hypot(startPoint.x - center.x, startPoint.y - center.y);
       const startAngle = Math.atan2(startPoint.y - center.y, startPoint.x - center.x);
       const endAngle = Math.atan2(endPoint.y - center.y, endPoint.x - center.x);
-      const sweep = ToolpathPlan.normalizeArcSweep({
+      const sweep = GeometryTessellation.sweepOf({
         sweepAngle: arc.sweepAngle,
-        startAngle, endAngle,
-        clockwise: arc.clockwise,
-        chord: Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y),
-        radius,
-        eps: PRECISION,
-        chordEps: PRECISION
+        startAngle,
+        endAngle,
+        clockwise: arc.clockwise
       });
       return {
         center,

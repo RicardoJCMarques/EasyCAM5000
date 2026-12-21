@@ -41,6 +41,8 @@
     "pauseAfterToolChange": true,
     "toolLengthComp": ["table", "none"],
     "supportsAbsoluteZ": false,
+    "toolNumberMax": null,
+    "toolTableMax": null,
     "rotary": {
       "routes": ["a-word", "wrapped-linear"],
       "axisWords": ["A", "B"],

@@ -11,17 +11,20 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import * as THREE from "three/webgpu";
-import { arcSegmentCount } from "./renderer3d-toolpath.js";
+import * as THREE from 'three/webgpu';
 
-const ARC_SEGMENT_LENGTH = window.CAMConfig.defaults.rendering.preview3D.arcSegmentLength;
+// Segment count for an arc at the display sagitta
+const arcSteps = (radius, sweep) => window.GeometryTessellation.arcSteps(radius, sweep);
+
+// mm of arc per piece when a developed rotary segment is wrapped
+const ARC_SEGMENT_LENGTH = 0.4;
 const SURFACE_Z_EPSILON = 0.001;
 
 // Tessellation
 
 function emitAnnulus(cx, cy, rInner, rOuter, z, out) {
   if (!(rOuter > 0)) return;
-  const segs = Math.max(12, arcSegmentCount(rOuter, 2 * Math.PI));
+  const segs = Math.max(12, arcSteps(rOuter, 2 * Math.PI));
   for (let s = 0; s < segs; s++) {
     const a0 = (s / segs) * Math.PI * 2;
     const a1 = ((s + 1) / segs) * Math.PI * 2;
@@ -76,7 +79,7 @@ function emitCrosshair(cx, cy, markSize, z, out) {
 
 function emitCircleLines(cx, cy, radius, z, out) {
   if (!(radius > 0)) return;
-  const segs = Math.max(16, arcSegmentCount(radius, 2 * Math.PI));
+  const segs = Math.max(16, arcSteps(radius, 2 * Math.PI));
   for (let s = 0; s < segs; s++) {
     const a0 = s / segs * Math.PI * 2;
     const a1 = (s + 1) / segs * Math.PI * 2;
@@ -91,7 +94,7 @@ function emitObroundOutline(p1, p2, radius, z, out) {
   const dx = p2.x - p1.x;
   const dy = p2.y - p1.y;
   const angle = Math.atan2(dy, dx);
-  const segs = Math.max(8, arcSegmentCount(radius, Math.PI));
+  const segs = Math.max(8, arcSteps(radius, Math.PI));
 
   // Cap at p2 (angle - PI/2 to angle + PI/2)
   for (let s = 0; s < segs; s++) {
@@ -195,28 +198,13 @@ function emitFill(loops, z, out) {
 }
 
 function sampleArc(center, radius, a0, sweep, skipFirst) {
-  const segs = arcSegmentCount(radius, sweep);
+  const segs = arcSteps(radius, sweep);
   const pts = [];
   for (let s = skipFirst ? 1 : 0; s <= segs; s++) {
     const a = a0 + (sweep * s) / segs;
     pts.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
   }
   return pts;
-}
-
-/** Y-up sweep normalization: clockwise = decreasing angle. Matches the
- *  2D renderer's ctx.arc(..., primitive.clockwise) under its Y-flipped
- *  canvas transform. a0 === a1 resolves to a full circle.
- */
-function arcSweep(a0, a1, clockwise) {
-  let sweep = a1 - a0;
-  clockwise ? sweep >= 0 && (sweep -= 2 * Math.PI) : sweep <= 0 && (sweep += 2 * Math.PI);
-  return sweep;
-}
-
-function arcPoints(center, radius, a0, a1, clockwise, fullCircle) {
-  const sweep = fullCircle ? 2 * Math.PI : arcSweep(a0, a1, clockwise);
-  return sampleArc(center, radius, a0, sweep, false);
 }
 
 /**
@@ -234,8 +222,10 @@ function contourToPoints(contour) {
   const out = [pts[0]];
   let cur = 0;
   for (const arc of sorted) {
-    for (let i = cur + 1; i <= arc.startIndex && i < pts.length; i++) out.push(pts[i]);
-    const sweep = void 0 !== arc.sweepAngle ? arc.sweepAngle : arcSweep(arc.startAngle, arc.endAngle, arc.clockwise);
+    for (let i = cur + 1; i <= arc.startIndex && i < pts.length; i++) {
+      out.push(pts[i]);
+    }
+    const sweep = window.GeometryTessellation.sweepOf(arc);
     // skipFirst: out already ends at (≈) the arc's start point
     out.push(...sampleArc(arc.center, arc.radius, arc.startAngle, sweep, true));
     cur = arc.endIndex;
@@ -251,26 +241,13 @@ function contourToPoints(contour) {
 }
 
 function obroundPoints(prim) {
-  const { x: x, y: y } = prim.position;
-  const w = prim.width, h = prim.height;
-  const r = Math.min(w, h) / 2;
-  let pts;
-  if (w >= h) {
-    // Horizontal stadium: right cap CCW (-90°→+90°), left cap (+90°→+270°)
-    const cy = y + r;
-    pts = [
-      ...arcPoints({ x: x + w - r, y: cy }, r, -Math.PI / 2, Math.PI / 2, false, false),
-      ...arcPoints({ x: x + r, y: cy }, r, Math.PI / 2, (3 * Math.PI) / 2, false, false)
-    ];
-  } else {
-    // Vertical stadium: top cap (0°→180°), bottom cap (180°→360°)
-    const cx = x + r;
-    pts = [
-      ...arcPoints({ x: cx, y: y + h - r }, r, 0, Math.PI, false, false),
-      ...arcPoints({ x: cx, y: y + r }, r, Math.PI, 2 * Math.PI, false, false)
-    ];
-  }
-  return pts;
+  // CCW: end cap from pC to pD, then the start cap from pA to pB.
+  const f = window.GeometryPoints.obroundFrame(prim);
+  const axis = Math.atan2(f.uy, f.ux);
+  return [
+    ...sampleArc(f.end, f.radius, axis - Math.PI / 2, Math.PI, false),
+    ...sampleArc(f.start, f.radius, axis + Math.PI / 2, Math.PI, false)
+  ];
 }
 
 function primitiveToLoops(prim) {
@@ -285,7 +262,7 @@ function primitiveToLoops(prim) {
       break;
     }
     case "circle":
-      loops.push({ points: arcPoints(prim.center, prim.radius, 0, 2 * Math.PI, false, true), closed: true, isHole: false });
+      loops.push({ points: sampleArc(prim.center, prim.radius, 0, 2 * Math.PI, false), closed: true, isHole: false });
       break;
     case "rectangle": {
       const { x: x, y: y } = prim.position;
@@ -302,7 +279,7 @@ function primitiveToLoops(prim) {
       break;
     }
     case "arc":
-        loops.push({ points: arcPoints(prim.center, prim.radius, prim.startAngle, prim.endAngle, prim.clockwise, false), closed: false, isHole: false });
+        loops.push({ points: sampleArc(prim.center, prim.radius, prim.startAngle, window.GeometryTessellation.sweepOf(prim), false), closed: false, isHole: false });
         break;
     case "obround":
         loops.push({ points: obroundPoints(prim), closed: true, isHole: false });

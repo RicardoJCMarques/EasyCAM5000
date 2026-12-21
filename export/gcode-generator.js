@@ -15,6 +15,8 @@
   const ROOT = globalThis;
   const C = ROOT.CAMConfig.constants;
   const EPSILON = C.precision.epsilon;
+  // Fewest lines per full turn when a post linearizes arcs, so a small hole stays round
+  const MIN_ARC_LINES_PER_TURN = 16;
 
   class GCodeGenerator {
     constructor(config, core, lang) {
@@ -27,6 +29,7 @@
       this.setups = new Map();
       this.currentProcessor = null;
       this.lastWarnings = [];
+      this.lastJobNotes = [];
       this.limitWarnings = new Map(); // the program in progress's limit warnings, one per key with its count
       this.lastToolChangeCount = 0; // swaps the last program made, for the export preview
       this.untransformedPosition = { x: 0, y: 0, z: 0 };
@@ -94,9 +97,184 @@
           ok: hasWord && !pinnedElsewhere,
           reason: hasWord
             ? { key: 'messages.export.routeIsReplacement' }
-            : { key: 'messages.export.noRotaryWord', values: { post: desc.label, word, axis: word === 'B' ? 'Y' : 'X' } },
+            : { key: 'messages.export.noRotaryWord', values: { post: desc.label, word, axis: word === 'B' ? 'Y' : 'X' } }
         },
+        // Patterns that keep turning the axis need unlimited travel. A post
+        // with no 4th axis gates nothing, so a pattern survives until a
+        // rotary post is chosen.
+        'rotary.continuous': {
+          ok: rotary.routes.length === 0 || rotary.continuous === true,
+          reason: { key: 'messages.export.rotaryNotContinuous', values: { post: desc.label } }
+        }
       };
+    }
+
+    /**
+     * Turns of the rotary axis a program spans, from its lowest rotary
+     * position to its highest. a-word plans carry degrees in cmd.a;
+     * a-linear carries mm of arc in cmd.a and wrapped-linear in cmd.y,
+     * both at the blank radius (metadata.refRadius); indexed faces add
+     * metadata.indexedA.
+     * @param {Array<ToolpathPlan>} plans - machine-ready plans
+     * @returns {number} 0 for a program without rotary motion
+     */
+    rotaryTurns(plans) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      let perTurn = 360;
+      const take = v => {
+        if (v === null || v === undefined) return;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      };
+      for (const plan of plans) {
+        const m = plan.metadata || {};
+        const wrapped = m.refRadius > 0 && !m.rotaryAxisWord;
+        if (m.refRadius > 0 && (wrapped || m.rotaryUnits === 'mm')) perTurn = 2 * Math.PI * m.refRadius;
+        take(m.indexedA);
+        for (const cmd of plan.commands) take(wrapped ? cmd.y : cmd.a);
+      }
+      return hi > lo ? (hi - lo) / perTurn : 0;
+    }
+
+    /**
+     * The job as comments. Comments on: the header in words (title, date, post, the operations
+     * with their tools, the rotary setup) and the line that opens each operation's moves.
+     * Verbose adds the job notes, the values a person checks and a viewer reads back: job,
+     * tools, stock or rotary frame in a block of their own after the header, and each
+     * operation's note and hole notes under its opening line.
+     * @param {Object} job - CamCore.describeJob
+     * @param {Array<ToolpathPlan>} toolpathPlans
+     * @param {Object} options - generator options
+     * @param {number} zDatum - the absolute-Z lift
+     * @returns {{header: string[], byPlan: Map<number, string[]>, written: Array<{kind: string,
+     *  values: Object}>}} the comment lines, and each note's values as written
+     */
+    jobNotes(job, toolpathPlans, options, zDatum) {
+      const post = this.currentProcessor;
+      const verbose = options.verboseComments === true;
+      const written = [];
+      const note = (kind, values) => {
+        if (!verbose) return [];
+        const { lines, values: as } = post.formatNote(kind, values, options);
+        if (lines.length > 0) written.push({ kind, values: as });
+        return lines;
+      };
+      const words = (key, values) => {
+        const comment = post.formatComment(options.text(key, values), options);
+        return comment ? [comment] : [];
+      };
+      // The same line lists an operation in the header and opens its moves
+      const entry = op =>
+        words(op.tools.length > 0 ? 'comments.operationEntryTool' : 'comments.operationEntry', {
+          n: op.n,
+          type: { key: `ops.${op.type}.short` },
+          file: op.file ?? '-',
+          tools: {
+            list: op.tools.map(values => ({ key: 'output.gcode.comments.tool', values })),
+            type: 'unit'
+          }
+        });
+      // ISO 8601 local time: files never follow the browser locale
+      const now = new Date();
+      const date = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const rotary = this.rotaryReference(toolpathPlans, options, zDatum);
+      const notes = [
+        ...note('job', {
+          v: C.formats.gcode.jobNotes.version,
+          app: job.app,
+          post: job.post,
+          dwell: post.config.dwellUnit === 'ms' ? 'ms' : 's',
+          units: job.units,
+          date
+        }),
+        ...job.tools.flatMap(tool =>
+          note('tool', { ...tool.geometry, n: tool.n, type: tool.type })
+        ),
+        ...(job.rotary
+          ? note('rotary', { ...job.rotary, z: job.rotary.z + zDatum })
+          : job.stock
+            ? note('stock', job.stock)
+            : [])
+      ];
+      const header = [
+        ...words('comments.header'),
+        ...words('comments.date', { date: date.replace('T', ' ') }),
+        // A custom post says so: what it writes is not what a shipped post writes
+        ...words(
+          post.descriptor.maturity === 'custom' ? 'comments.processorCustom' : 'comments.processor',
+          { processor: post.descriptor.label }
+        ),
+        ...words('comments.separator'),
+        ...words('comments.operationCount', { count: job.operations.length }),
+        ...job.operations.flatMap(entry),
+        ...words('comments.separator'),
+        ...(rotary.length > 0 ? [...rotary, ...words('comments.separator')] : []),
+        // Notes are in mm whatever the program's units: the heading says so
+        ...(notes.length > 0
+          ? [...words('comments.jobNotes'), ...notes, ...words('comments.separator')]
+          : [])
+      ];
+      const byPlan = new Map();
+      for (const op of job.operations) {
+        const lines = [
+          ...entry(op),
+          ...note('op', { ...op, zmin: op.zmin != null ? op.zmin + zDatum : null }),
+          ...(op.holes ?? []).flatMap(hole => note('hole', { ...hole, op: op.n }))
+        ];
+        if (lines.length > 0) byPlan.set(op.start, [...(byPlan.get(op.start) ?? []), ...lines]);
+      }
+      return { header, byPlan, written };
+    }
+    /**
+     * The rotary setup in words, an instruction to the operator rather than a note: how the
+     * program writes the axis, and where Z is measured from. A wrong Z touch-off on a rotary job
+     * cuts the antipode of the part. Under absolute Z0 there is nothing to touch off: the line
+     * says where the centerline sits instead.
+     */
+    rotaryReference(toolpathPlans, options, zDatum) {
+      const plan = toolpathPlans.find(p => p.metadata?.rotaryAxisWord);
+      if (!plan) return [];
+      const text = options.text;
+      const m = plan.metadata;
+      const absoluteZero =
+        zDatum > 0 ? text('comments.rotaryAbsoluteZero', { height: zDatum.toFixed(3) }) : null;
+      let lines;
+      if (toolpathPlans.some(p => p.metadata?.indexedA != null)) {
+        // [INDEXED] the plan found may be the injected index link, so faces and apothem are read
+        // across the batch
+        const faces = [
+          ...new Set(toolpathPlans.map(p => p.metadata?.indexedA).filter(a => a != null))
+        ];
+        const apothem =
+          toolpathPlans.map(p => p.metadata?.indexedApothem).find(v => v != null) || 0;
+        lines = [
+          text('comments.rotaryIndexed', {
+            word: m.rotaryAxisWord,
+            faces: { list: faces.map(a => a.toFixed(1)), type: 'unit' }
+          }),
+          absoluteZero ?? text('comments.rotaryIndexedZero', { apothem: apothem.toFixed(3) })
+        ];
+      } else {
+        lines = [
+          text('comments.rotaryWrapped', {
+            word: m.rotaryAxisWord,
+            units: {
+              key:
+                m.rotaryUnits === 'mm'
+                  ? 'output.gcode.comments.rotaryUnitsArc'
+                  : 'output.gcode.comments.rotaryUnitsDegrees'
+            }
+          }),
+          absoluteZero ??
+            text('comments.rotaryWrappedZero', { radius: (m.refRadius || 0).toFixed(3) })
+        ];
+      }
+      // TODO(zzero-workoffset) - emit the apothem as a work offset (G10 L2 or G92, per-post
+      // capability) instead of having the operator dial it into Z0. Blocked on a guaranteed
+      // cancel path and per-post bench tests: both are modal state, and an abort before the
+      // cancel leaves a wrong origin. Absolute Z0 machines take the axis height instead (zDatum).
+      return lines.map(line => this.currentProcessor.formatComment(line, options)).filter(Boolean);
     }
 
     generate(toolpathPlans, options) {
@@ -129,6 +307,7 @@
       const caps = this.currentProcessor.descriptor.capabilities;
       this.currentProcessor.resetState();
       this.lastWarnings = [];
+      this.lastJobNotes = [];
       this.limitWarnings = new Map();
       this.untransformedPosition = { x: 0, y: 0, z: 0 };
       // Shallow clone
@@ -139,6 +318,17 @@
       // same for whoever opens it later - another operator, a forum, a support request.
       // Names stay as written, folded.
       options.text = (key, values = null) => this.lang.english(`output.gcode.${key}`, values);
+      // An indexer (rotary.continuous false) has limited travel: a program that
+      // turns it more than once is refused rather than run into its stops.
+      if (caps.rotary.routes.length > 0 && !caps.rotary.continuous) {
+        const turns = this.rotaryTurns(toolpathPlans);
+        if (turns > 1 + 1e-6) {
+          throw Object.assign(
+            new Error(`[GCodeGenerator] rotary travel ${turns.toFixed(2)} turns on a limited indexer`),
+            {i18n: {key: 'messages.export.rotaryTravel', values: {post: this.currentProcessor.descriptor.label, turns: turns.toFixed(2)}}}
+          );
+        }
+      }
       // Absolute Z0: the control's Z0 is fixed - the bed - rather than
       // touched off. Nothing may run below it, and a 4th-axis program,
       // whose Z is measured from the rotation centerline, is lifted by
@@ -174,134 +364,10 @@
       const firstZ = toolpathPlans.find((p) => p.operationId === 'init')?.commands.find((cmd) => cmd.z != null)?.z;
       options.startZ = Math.max(options.safeZ, firstZ ?? options.safeZ);
       const output = [];
-      if (options.includeComments && caps.supportsComments) {
-        const text = options.text;
-        const opIds = [...new Set(toolpathPlans.map((p) => p.operationId))];
-        const operations = opIds.map((id) => this.core.store.getOperation(id)).filter(Boolean);
-        // Verbose comments: under each operation, the values its cut ran with (CamCore hands
-        // them over from the batch's contexts) and the deepest Z it reaches in this program.
-        const notes = options.operationNotes;
-        const deepest = new Map();
-        if (notes) {
-          for (const plan of toolpathPlans) {
-            if (plan.metadata?.synthetic) continue;
-            let z = deepest.get(plan.operationId) ?? Infinity;
-            for (const cmd of plan.commands) if (cmd.z != null && cmd.z < z) z = cmd.z;
-            deepest.set(plan.operationId, z);
-          }
-        }
-        const verbose = id => {
-        const note = notes?.get(id);
-        if (!note) return [];
-        const { tool, cutting, strategy, drillTable, metadata } = note;
-        const lines = [];
-        const feeds = (feed, plunge, spindle) => {
-          if ([feed, plunge, spindle].every(Number.isFinite)) lines.push(text('comments.verbose.feeds', { feed, plunge, spindle }));
-        };
-        if (tool.cutsWithOwnTool) {
-          if (tool.number != null && Number.isFinite(tool.diameter)) {
-            lines.push(tool.name
-              ? text('comments.verbose.tool', { number: tool.number, name: tool.name, diameter: tool.diameter })
-              : text('comments.verbose.toolUnnamed', { number: tool.number, diameter: tool.diameter }));
-          }
-          feeds(cutting.feedRate, cutting.plungeRate, cutting.spindleSpeed);
-        } else {
-          // A multi-tool drill cuts only with its rows' bits; a row's null feed keeps the operation's.
-          for (const row of Object.values(drillTable?.rows ?? {})) {
-            if (row.strategy === 'skip') continue;
-            lines.push(text(`comments.verbose.${row.slots > 0 ? 'slotRow' : 'drillRow'}`, {
-              size: row.diameter,
-              number: tool.drillNumbers[row.key],
-              diameter: row.toolDiameter > 0 ? row.toolDiameter : row.diameter
-            }));
-            feeds(
-              row.cutting?.feedRate ?? cutting.feedRate,
-              row.cutting?.plungeRate ?? cutting.plungeRate,
-              row.cutting?.spindleSpeed ?? cutting.spindleSpeed
-            );
-          }
-        }
-        // Unsigned: EasyTrace stores depths negative, EasyShape positive.
-        if (Number.isFinite(strategy.cutDepth)) {
-          const depth = Math.abs(strategy.cutDepth);
-          const step = Math.abs(strategy.depthPerPass);
-          lines.push(strategy.multiDepth && step > 0
-            ? text('comments.verbose.depth', { depth, step })
-            : text('comments.verbose.depthOnce', { depth }));
-        }
-        if (Number.isFinite(strategy.stepOver)) lines.push(text('comments.verbose.stepOver', { stepOver: strategy.stepOver }));
-        // 3D results: the stepover each pass ran with.
-        if (metadata?.roughStepover > 0) lines.push(text('comments.verbose.roughStepover', { stepOver: metadata.roughStepover }));
-        if (metadata?.finishStepover > 0) lines.push(text('comments.verbose.finishStepover', { stepOver: metadata.finishStepover }));
-        const z = deepest.get(id);
-        if (Number.isFinite(z)) lines.push(text('comments.verbose.deepest', { z: Number((z + zDatum).toFixed(3)) }));
-        return lines;
-      };
-        // ISO 8601 local time: files never follow the browser locale.
-        const now = new Date();
-        const stamp = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ');
-        const commentBlock = [
-          text('comments.header'),
-          text('comments.date', { date: stamp }),
-          // A custom post says so: what it writes is not what a shipped post writes.
-          text(this.currentProcessor.descriptor.maturity === 'custom' ? 'comments.processorCustom' : 'comments.processor', {
-            processor: this.currentProcessor.descriptor.label,
-          }),
-          text('comments.separator'),
-          text('comments.operationCount', { count: operations.length }),
-          ...operations.flatMap((op) => [
-            text('comments.operationEntry', {
-              type: { key: `ops.${op.type}.short` },
-              file: op.sourceLabel || op.file?.name || op.id,
-            }),
-            ...verbose(op.id),
-          ]),
-          text('comments.separator'),
-        ];
-        // 4th-axis frame disclosure. A wrong Z touch-off on a rotary
-        // job cuts the antipode of the part - say the reference out
-        // loud in the header. Under absolute Z0 there is nothing to
-        // touch off: the line says where the centerline sits instead.
-        const rotPlan = toolpathPlans.find((p) => p.metadata?.rotaryAxisWord);
-        if (rotPlan) {
-          const rm = rotPlan.metadata;
-          const absoluteZero = zDatum > 0 ? text('comments.rotaryAbsoluteZero', { height: zDatum.toFixed(3) }) : null;
-          // [INDEXED] rotPlan may be the injected index link (no
-          // indexedA on it), so detect across the batch.
-          const isIndexed = toolpathPlans.some((p) => p.metadata?.indexedA != null);
-          if (isIndexed) {
-            const faces = [...new Set(toolpathPlans.map((p) => p.metadata?.indexedA).filter((a) => a != null))];
-            const apo = toolpathPlans.map((p) => p.metadata?.indexedApothem).find((v) => v != null) || 0;
-            commentBlock.push(
-              text('comments.rotaryIndexed', {
-                word: rm.rotaryAxisWord,
-                faces: { list: faces.map((a) => a.toFixed(1)), type: 'unit' },
-              }),
-              absoluteZero ?? text('comments.rotaryIndexedZero', { apothem: apo.toFixed(3) }),
-            );
-          } else {
-            commentBlock.push(
-              text('comments.rotaryWrapped', {
-                word: rm.rotaryAxisWord,
-                units: {
-                  key:
-                    rm.rotaryUnits === 'mm'
-                      ? 'output.gcode.comments.rotaryUnitsArc'
-                      : 'output.gcode.comments.rotaryUnitsDegrees',
-                },
-              }),
-              absoluteZero ?? text('comments.rotaryWrappedZero', { radius: (rm.refRadius || 0).toFixed(3) }),
-            );
-          }
-          // TODO(zzero-workoffset) - emit the apothem as a work offset (G10 L2 or
-          // G92, per-post capability) instead of having the operator dial it into
-          // Z0. Blocked on a guaranteed cancel path and per-post bench tests: both
-          // are modal state, and an abort before the cancel leaves a wrong origin.
-          // Absolute Z0 machines take the axis height instead (zDatum above).
-          commentBlock.push(text('comments.separator'));
-        }
-        options.commentBlock = commentBlock;
-      }
+      // Job notes (CamCore.describeJob): the header's, then each operation's ahead of its moves
+      const notes = options.job && this.currentProcessor.commentsOn(options) ? this.jobNotes(options.job, toolpathPlans, options, zDatum) : null;
+      this.lastJobNotes = notes?.written ?? [];
+      options.headerBlock = notes?.header ?? [];
       // First operational plan for the header's feed setup. Synthetic
       // plans (init/connection/entry/plunge/retract/final/index) carry no
       // cutting parameters; MachineProcessor stamps metadata.synthetic on each.
@@ -320,6 +386,8 @@
       if (caps.emitsInitialTool && !firstTool) this.lastWarnings.push({ key: 'messages.export.noToolNumber' });
       // Generate header
       output.push(this.currentProcessor.generateHeader(options));
+      // Each operation's note opens its moves, ahead of the tool it loads
+      output.push(...(notes?.byPlan.get(0) ?? []));
       // Initial tool selection, before any motion. Grbl-family controls
       // refuse to move without one; changer-equipped controls must be
       // told to LOAD the first tool rather than assume it.
@@ -368,8 +436,18 @@
         // the approach - not on the cutting plan, which would swap
         // with the machine already at depth holding the old cutter.
         const planTool = metadata.tool;
-        if (enableToolChanges && planTool && planTool.number > 0
-          && planTool.number !== this.currentProcessor.currentToolNumber) {
+        const changesTool = enableToolChanges && planTool && planTool.number > 0 && planTool.number !== this.currentProcessor.currentToolNumber;
+        // A cycle left modal by the previous plan ends before this plan writes anything: the tool
+        // change below moves Z, and a plan that does not open with a cycle has no use for one
+        const opensWithCycle = plan.commands[0]?.type === 'CANNED_SIMPLE' || plan.commands[0]?.type === 'CANNED_PECK';
+        if (inCannedCycle && (changesTool || !opensWithCycle)) {
+          const cancelCode = this.currentProcessor.cancelCannedCycle(options);
+          if (cancelCode) output.push(cancelCode);
+          inCannedCycle = false;
+        }
+        const opNotes = notes?.byPlan.get(i);
+        if (opNotes) output.push(...opNotes);
+        if (changesTool) {
           // The change block contains motion (retract, and G43 H..
           // Z.. on table posts). Under a G93 left modal by a
           // preceding rotary plan those blocks carry no F and fault.
@@ -388,6 +466,19 @@
         //  feed mode - inverse time (G93) only over plans that carry
         //   converted durations; links and retracts stay G94.
         this.currentProcessor.rotaryAxisWord = metadata.rotaryAxisWord || null;
+        if (!metadata.synthetic) {
+          if (metadata.rotaryAxisWord) {
+            this.currentProcessor.wrappedRotaryActive = false;
+            this.currentProcessor.rotaryPerTurn = metadata.rotaryUnits === 'mm' && metadata.refRadius > 0
+              ? 2 * Math.PI * metadata.refRadius
+              : 360;
+          } else if (metadata.refRadius > 0) {
+            this.currentProcessor.wrappedRotaryActive = true;
+            this.currentProcessor.rotaryPerTurn = 2 * Math.PI * metadata.refRadius;
+          } else {
+            this.currentProcessor.wrappedRotaryActive = false;
+          }
+        }
         const fm = this.currentProcessor.setFeedRateMode(metadata.rotaryInverseTime ? 'G93' : 'G94', options);
         if (fm) output.push(fm);
         // Handle spindle speed changes mid-job
@@ -412,12 +503,8 @@
           }
           let commandsToProcess = [cmd];
           // Linearize arcs if processor doesn't support them
-          if ((cmd.type === 'ARC_CW' || cmd.type === 'ARC_CCW') &&
-            !this.currentProcessor.config.supportsArcCommands) {
-            const radius = Math.hypot(cmd.i || 0, cmd.j || 0);
-            const baseResolution = options.arcResolution || 0.1;
-            const adaptiveResolution = radius < 2 ? baseResolution * 0.5 : radius > 10 ? baseResolution * 2 : baseResolution;
-            commandsToProcess = this.linearizeArc(cmd, startPosForTransform, adaptiveResolution);
+          if ((cmd.type === 'ARC_CW' || cmd.type === 'ARC_CCW') && !this.currentProcessor.config.supportsArcCommands) {
+            commandsToProcess = this.linearizeArc(cmd, startPosForTransform, C.precision.coordinate, options.arcResolution);
           }
           // Process each command/segment
           for (const commandToProcess of commandsToProcess) {
@@ -447,28 +534,22 @@
           }
         }
       }
-
       // Cancel canned cycle if it was the last operation before footer
       if (inCannedCycle) {
         const cancelCode = this.currentProcessor.cancelCannedCycle(options);
         if (cancelCode) output.push(cancelCode);
       }
-
       // Never leave G93 modal into the footer/end code - its G0 X0Y0
       // would be fine, but any later G1 without an F would fault.
       const fm = this.currentProcessor.setFeedRateMode('G94', options);
       if (fm) output.push(fm);
-
       output.push(this.currentProcessor.generateFooter(options));
-
       const program = output.join('\n');
-
       // One warning per kind, worded with the first offending move and
       // the count. Rendered by the export modal's warning panel.
       for (const { warning, count } of this.limitWarnings.values()) {
         this.lastWarnings.push({ key: warning.key, values: { ...warning.values, count } });
       }
-
       const capped = this.currentProcessor.spindleCapped;
       if (capped) {
         this.lastWarnings.push({
@@ -476,7 +557,6 @@
           values: { rpm: capped, max: this.currentProcessor.config.maxSpindleSpeed, post: this.currentProcessor.descriptor.label }
         });
       }
-
       // Final numeric audit. formatNumberSafe stops a non-finite word at
       // the source, but two routes bypass it: a post that formats its own
       // coordinates (Roland), and every {safeZ}/{travelZ}/{toolNumber}
@@ -497,7 +577,6 @@
           {i18n: {key: 'messages.export.droppedWords', values: {count: this.currentProcessor.numericFaults}}}
         );
       }
-
       // Read by runCNCPipeline for the export preview: the operator
       // decides whether the count justifies grouping by tool. The
       // software does not reorder their list to reduce it on its own.
@@ -526,50 +605,42 @@
       return faults;
     }
 
-    linearizeArc(cmd, startPos, resolution = 1.0) {
+    /**
+     * An arc as LINEAR moves for a post without G2/G3: `density` lines per mm of arc and at least
+     * MIN_ARC_LINES_PER_TURN per full turn, with Z interpolated along it.
+     * @param {MotionCommand} cmd - ARC_CW / ARC_CCW
+     * @param {{x, y, z}} startPos
+     * @param {number} tolerance - mm, the precision the end points are read at
+     * @param {number} density - lines per mm of arc (Machine Settings > Arc Resolution)
+     * @returns {Array<MotionCommand>}
+     */
+    linearizeArc(cmd, startPos, tolerance, density) {
       const linearizedCmds = [];
-      const start = {
-        x: startPos.x,
-        y: startPos.y,
-        z: startPos.z
-      };
+      const start = {x: startPos.x, y: startPos.y, z: startPos.z};
       const hasZ = cmd.z !== null && cmd.z !== undefined;
       const end = {
-        x: (cmd.x !== null && cmd.x !== undefined) ? cmd.x : start.x,
-        y: (cmd.y !== null && cmd.y !== undefined) ? cmd.y : start.y,
+        x: cmd.x !== null && cmd.x !== undefined ? cmd.x : start.x,
+        y: cmd.y !== null && cmd.y !== undefined ? cmd.y : start.y,
         z: hasZ ? cmd.z : start.z
       };
-      const center = {
-        x: start.x + (cmd.i || 0),
-        y: start.y + (cmd.j || 0)
-      };
+      const center = {x: start.x + (cmd.i || 0), y: start.y + (cmd.j || 0)};
       const radius = Math.hypot(cmd.i || 0, cmd.j || 0);
       if (radius < EPSILON) return [new MotionCommand('LINEAR', { x: end.x, y: end.y, z: hasZ ? end.z : null }, { feed: cmd.f })];
       const startAngle = Math.atan2(start.y - center.y, start.x - center.x);
-      const endAngle = Math.atan2(end.y - center.y, end.x - center.x);
-      const dist = Math.hypot(start.x - end.x, start.y - end.y);
-      // Shared normalizer
-      const sweep = ToolpathPlan.normalizeArcSweep({
-        startAngle,
-        endAngle,
-        clockwise: cmd.type === 'ARC_CW',
-        chord: dist,
-        radius,
-        eps: EPSILON
-      });
-      const arcLength = Math.abs(sweep) * radius;
-      const segments = Math.max(2, Math.ceil(arcLength / resolution));
+      // Read from its end points at the plans' precision, as a control reads the block
+      const sweep = GeometryTessellation.sweepFromPoints(center.x, center.y, start.x, start.y, end.x, end.y, cmd.type === 'ARC_CW', tolerance);
+      // Machine Settings commits numbers unvalidated
+      const perMm = density > 0 ? density : ROOT.CAMConfig.machineParameters['gcode.arcResolution'].default;
+      const turns = Math.abs(sweep) / (2 * Math.PI);
+      const segments = Math.max(1, Math.ceil(MIN_ARC_LINES_PER_TURN * turns), Math.ceil(radius * Math.abs(sweep) * perMm));
       const angleStep = sweep / segments;
       const zStep = hasZ ? (end.z - start.z) / segments : 0;
       for (let i = 1; i <= segments; i++) {
         const angle = startAngle + i * angleStep;
-        const nextX = (i === segments) ? end.x : (center.x + radius * Math.cos(angle));
-        const nextY = (i === segments) ? end.y : (center.y + radius * Math.sin(angle));
-        const nextZ = hasZ ? ((i === segments) ? end.z : (start.z + i * zStep)) : null;
-        linearizedCmds.push(new MotionCommand('LINEAR',
-          { x: nextX, y: nextY, z: nextZ },
-          { feed: cmd.f }
-        ));
+        const nextX = i === segments ? end.x : center.x + radius * Math.cos(angle);
+        const nextY = i === segments ? end.y : center.y + radius * Math.sin(angle);
+        const nextZ = hasZ ? (i === segments ? end.z : start.z + i * zStep) : null;
+        linearizedCmds.push(new MotionCommand('LINEAR', { x: nextX, y: nextY, z: nextZ }, { feed: cmd.f }));
       }
       return linearizedCmds;
     }

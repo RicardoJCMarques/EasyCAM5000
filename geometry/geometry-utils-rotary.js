@@ -211,9 +211,9 @@
           stepover: o.roughStepover || toolDiameter / 2,
           stock: o.roughStock ?? 0.3,
           axis: o.roughAxis === 'y' ? 'y' : 'x',
-          // Lines run along the axis under 'y', so they must be
-          // clamped to the machinable window; under 'x' the lines
-          // are θ rings and the coverage mask already does it.
+          // Under 'y' each line is a θ ring at one axial column, so the lines
+          // must be clamped to the machinable window; under 'x' each line runs
+          // along the axis at one θ and the coverage mask already trims it.
           lineWindow: true,
           layersEndFallback: stubR
         },
@@ -224,8 +224,7 @@
         },
 
         emitProps: (phase, layerIndex) => ({
-          isRotary: true,
-          developed: true,                 // y = unwound arc at refRadius
+          developed: true, // y = unwound arc at refRadius
           // Square-stock roughing runs ABOVE the blank surface; the
           // machine pass needs this to raise retracts clear of the
           // corner, since travelZ is measured from the blank surface.
@@ -298,9 +297,7 @@
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[RotaryGenerator] ${message}`, data)
-           : console.log(`[RotaryGenerator] ${message}`);
+      DebugLog.log('RotaryGenerator', message, data);
     }
   };
 

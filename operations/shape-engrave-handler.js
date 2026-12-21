@@ -90,9 +90,7 @@
           ...(processedPrim.properties || {}),
           operationType: 'engrave',
           operationId: operation.id,
-          isOffset: false,
           offsetDistance: 0,
-          offsetType: 'on_line',
           preserveDirection: true
         };
 
@@ -107,7 +105,6 @@
           primitives: engravePaths,
           metadata: {
             strategy: 'engrave',
-            generatedAt: Date.now(),
             toolDiameter: settings.toolDiameter
           },
           settings: { ...settings }

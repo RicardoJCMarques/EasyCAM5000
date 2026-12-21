@@ -59,7 +59,7 @@
             let implicitGroup = null;
             if (primArray.length > 1) {
               implicitGroup = {
-                uid: `implicit_g_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`, // REVIEW - string.substr marked as DEPRECATED?
+                uid: `implicit_g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
                 id: null,
                 label: null,
                 implicit: true
@@ -109,7 +109,6 @@
         let primitive = null;
         const properties = {
           tool: item.tool,
-          plated: item.plated,
           polarity: "dark",
           diameter: item.diameter
         };
@@ -136,19 +135,7 @@
           // It's a slot
           properties.role = "drill_slot";
           properties.originalSlot = { start: item.start, end: item.end };
-
-          // Calculate Bounding Box for Obround Primitive
-          const minX = Math.min(item.start.x, item.end.x) - radius;
-          const minY = Math.min(item.start.y, item.end.y) - radius;
-          const maxX = Math.max(item.start.x, item.end.x) + radius;
-          const maxY = Math.max(item.start.y, item.end.y) + radius;
-
-          primitive = new ObroundPrimitive(
-            { x: minX, y: minY }, // Position (bottom-left)
-            maxX - minX, // Width
-            maxY - minY, // Height
-            properties
-          );
+          primitive = ObroundPrimitive.fromSlot(item.start, item.end, item.diameter, properties);
           this.debug(`Plotter Output [${index}]: Creating drill_slot (length >= ${PRECISION}mm)`);
         }
 
@@ -206,7 +193,7 @@
           let curveIds = region.contours?.[0]?.curveIds || [];
 
           // Outer contours must be CCW (positive winding area)
-          const isCW = GeometryUtils.isClockwise(region.points);
+          const isCW = GeometryUtils.isClockwise(region.points, arcSegments);
           if (isCW) {
             region.points.reverse();
 
@@ -388,23 +375,8 @@
             }
           });
 
-          if (!debugState && points.length > 0) {
-            let maxCoord = 0;
-            let maxIdx = 0;
-            points.forEach((p, i) => {
-              const m = Math.max(Math.abs(p.x), Math.abs(p.y));
-              if (m > maxCoord) { maxCoord = m; maxIdx = i; }
-            });
-            if (maxCoord > 300) {
-              console.error(`[PARSER-PLOTTER] POSSIBLE CORRUPTION: ${points.length} pts, worst point[${maxIdx}]:`, 
-                points[maxIdx], 'neighbors:', points[maxIdx-1], points[maxIdx+1]);
-            } else {
-              this.debug(`[PARSER-PLOTTER] OK: ${points.length} pts, max coord: ${maxCoord.toFixed(2)}`);
-            }
-          }
-
           if (points.length > 0) {
-            let isCW = GeometryUtils.isClockwise(points);
+            let isCW = GeometryUtils.isClockwise(points, arcSegments);
             const contourObj = {
               points,
               isHole: false,
@@ -460,8 +432,6 @@
         strokeWidth: width,
         polarity: trace.polarity || 'dark',
         netName: trace.netName || null,
-        aperture: trace.aperture,
-        interpolation: trace.interpolation || 'linear',
         closed: false
       };
       
@@ -548,11 +518,13 @@
           // Data model is strictly Y-Up (Mathematical Cartesian).
           // Do NOT pre-invert here. The renderer's matrix handles visual flipping.
           const clockwise = trace.interpolation === 'cw_arc' || trace.clockwise === true;
-
-          this.creationStats.arcTraces++;
-          return new ArcPrimitive(
-            center, radius, startAngle, endAngle, clockwise, properties
+          // Read from its end points, as the file wrote them: ends that meet are a full circle
+          const sweep = GeometryTessellation.sweepFromPoints(
+            center.x, center.y, trace.start.x, trace.start.y, trace.end.x, trace.end.y,
+            clockwise, GeometryTessellation.TEXT_COINCIDENT
           );
+          this.creationStats.arcTraces++;
+          return new ArcPrimitive(center, radius, startAngle, endAngle, clockwise, properties, sweep);
         } catch (error) {
           console.error('[Plotter] Failed to create ArcPrimitive:', error);
           const contour = {
@@ -603,7 +575,6 @@
         strokeWidth: flash.strokeWidth,
         polarity: flash.polarity,
         netName: flash.netName || null,
-        aperture: flash.aperture,
         shape: flash.shape
       };
 
@@ -627,7 +598,7 @@
           this.creationStats.flashesCreated++;
           return new ObroundPrimitive(
             { x: flash.position.x - flash.width / 2, y: flash.position.y - flash.height / 2 },
-            flash.width, flash.height, properties
+            flash.width, flash.height, properties, flash.rotation
           );
         case 'polygon':
           const contour = {
@@ -708,6 +679,14 @@
         if (prim.properties.strokeWidth !== undefined) prim.properties.strokeWidth *= scale;
         if (prim.properties.diameter !== undefined) prim.properties.diameter *= scale;
         if (prim.properties.originalDiameter !== undefined) prim.properties.originalDiameter *= scale;
+        // Slot ends drive mill, centreline and peck passes.
+        const slot = prim.properties.originalSlot;
+        if (slot) {
+          prim.properties.originalSlot = {
+            start: { x: slot.start.x * scale, y: slot.start.y * scale },
+            end: { x: slot.end.x * scale, y: slot.end.y * scale }
+          };
+        }
       }
       // Update bounds after scaling
       prim.calculateBounds();
@@ -786,7 +765,7 @@
 
           let current = bucketArcs[i];
           visited.add(i);
-          let totalSweep = this.getArcSweep(current);
+          let totalSweep = GeometryTessellation.sweepOf(current);
           let closedAsCircle = false;
 
           let mergedInPass = true;
@@ -803,7 +782,7 @@
                 Math.pow(current.endPoint.y - next.startPoint.y, 2);
 
               if (distSq < TOL * TOL) {
-                const nextSweep = this.getArcSweep(next);
+                const nextSweep = GeometryTessellation.sweepOf(next);
                 const combinedSweep = Math.abs(totalSweep + nextSweep);
 
                 // Check if combined sweep completes a 360-degree circle (2 * PI)
@@ -893,10 +872,7 @@
             allSame = false;
             break;
           }
-          let sweep = arc.sweepAngle !== undefined ? arc.sweepAngle : (arc.endAngle - arc.startAngle);
-          if (arc.clockwise && sweep > 0) sweep -= 2 * Math.PI;
-          if (!arc.clockwise && sweep < 0) sweep += 2 * Math.PI;
-          totalSweep += sweep;
+          totalSweep += GeometryTessellation.sweepOf(arc);
         }
         if (allSame && Math.abs(Math.abs(totalSweep) - 2 * Math.PI) < TOL * 10) {
           this.debug(`[ParserPlotter] Promoted arc-based PathPrimitive to CirclePrimitive at (${cx.toFixed(3)}, ${cy.toFixed(3)}), r=${r.toFixed(3)}`);
@@ -954,16 +930,6 @@
       return null;
     }
 
-    /**
-     * Calculates signed sweep angle for an ArcPrimitive
-     */
-    getArcSweep(arc) {
-      let sweep = arc.endAngle - arc.startAngle;
-      if (arc.clockwise && sweep > 0) sweep -= 2 * Math.PI;
-      if (!arc.clockwise && sweep < 0) sweep += 2 * Math.PI;
-      return sweep;
-    }
-
     /** Helper to handle internal arcSegments within PathPrimitives */
     mergePathContourArcs(pathPrimitive, TOL) {
       pathPrimitive.contours.forEach(contour => {
@@ -986,13 +952,7 @@
           const isContiguous = prev.endIndex === arc.startIndex;
 
           if (sameCenter && sameRadius && sameWinding && isContiguous) {
-            let sweep1 = prev.sweepAngle !== undefined ? prev.sweepAngle : (prev.endAngle - prev.startAngle);
-            if (prev.clockwise && sweep1 > 0) sweep1 -= 2 * Math.PI;
-            if (!prev.clockwise && sweep1 < 0) sweep1 += 2 * Math.PI;
-            let sweep2 = arc.sweepAngle !== undefined ? arc.sweepAngle : (arc.endAngle - arc.startAngle);
-            if (arc.clockwise && sweep2 > 0) sweep2 -= 2 * Math.PI;
-            if (!arc.clockwise && sweep2 < 0) sweep2 += 2 * Math.PI;
-            const totalSweep = sweep1 + sweep2;
+            const totalSweep = GeometryTessellation.sweepOf(prev) + GeometryTessellation.sweepOf(arc);
             if (Math.abs(totalSweep) <= 2 * Math.PI + TOL) {
               prev.endIndex = arc.endIndex;
               prev.endAngle = arc.endAngle;
@@ -1094,7 +1054,7 @@
       // Validate equal radii
       const r0 = Math.hypot(p0.x - center.x, p0.y - center.y);
       const r1 = Math.hypot(p3.x - center.x, p3.y - center.y);
-      if (r0 < 1e-9 || r0 > 20000) return null;
+      if (r0 < 1e-9) return null;
 
       const tol = Math.max(PRECISION, r0 * 0.004); // 0.4 % of the radius, tuned on round-arc Béziers: changing it changes which curves become arcs.
       if (Math.abs(r0 - r1) > tol) return null;
@@ -1181,7 +1141,7 @@
 
       const r0 = Math.hypot(p0.x - center.x, p0.y - center.y);
       const r1 = Math.hypot(p2.x - center.x, p2.y - center.y);
-      if (r0 < 1e-9 || r0 > 20000) return null; // REVIEW - Arbitrary size safeguard? Make more formal and less random? Named variable?
+      if (r0 < 1e-9) return null; // Radius equivalent to 0 is a straight line
 
       const tol = Math.max(PRECISION, r0 * 0.004);
       if (Math.abs(r0 - r1) > tol) return null;
@@ -1301,7 +1261,7 @@
     }
 
     logStatistics() {
-      if (!this.debug) return;
+      if (!debugState.enabled) return;
       this.debug('Plotting Statistics:');
       this.debug(` Regions: ${this.creationStats.regionsCreated}`);
       this.debug(` Traces: ${this.creationStats.tracesCreated}`);
@@ -1312,9 +1272,7 @@
     }
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[ParserPlotter] ${message}`, data)
-           : console.log(`[ParserPlotter] ${message}`);
+      DebugLog.log('ParserPlotter', message, data);
     }
   }
 

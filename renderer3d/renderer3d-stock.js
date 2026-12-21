@@ -1,10 +1,7 @@
 /*!
  * @file        renderer3d/renderer3d-stock.js
- * @description Stock box + heightmap surface mesh. The Heightmap grid
- *              (geometry-utils-heightmap.js) maps 1:1 onto an indexed
- *              BufferGeometry: one vertex per cell, two triangles per
- *              quad. Large grids are stride-downsampled to a vertex
- *              budget - the preview doesn't need slicing resolution.
+ * @description Stock in the 3D view - the stock box, the rotary blank
+ *              and its envelope, and STL triangle meshes
  * @author      Eltryus - Ricardo Marques
  * @copyright   2025-2026 Eltryus - Ricardo Marques
  * @see         {@link https://github.com/RicardoJCMarques/EasyCAM5000}
@@ -14,6 +11,7 @@
  */
 
 import * as THREE from 'three/webgpu';
+import { STOCK_OPACITY, STOCK_ORDER } from './renderer3d-core.js';
 
 export class StockLayer3D {
   constructor(core) {
@@ -42,11 +40,11 @@ export class StockLayer3D {
       color: this.core.options.stockColor,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.12,
+      opacity: STOCK_OPACITY,
       depthWrite: false
     });
     this.stockMesh = new THREE.Mesh(geo, mat);
-    this.stockMesh.renderOrder = 10;
+    this.stockMesh.renderOrder = STOCK_ORDER;
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({
       color: this.core.options.stockColor,
       transparent: true,
@@ -54,7 +52,7 @@ export class StockLayer3D {
       depthWrite: false,
       depthTest: true
     }));
-    edges.renderOrder = 11;
+    edges.renderOrder = STOCK_ORDER + 1;
     this.stockMesh.add(edges);
     const m = box.matrix;
     this.stockMesh.matrixAutoUpdate = false;
@@ -136,12 +134,10 @@ export class StockLayer3D {
 
   /**
    * Indexed 3+1 blank: a translucent N-gon prism on the axis line.
-   * CylinderGeometry with radialSegments = faceCount IS the prism - no
-   * new geometry path needed, which is why the "only draws a cylinder"
-   * note in refresh3D was never actually a limitation.
+   * CylinderGeometry with one radial segment per face is the prism.
    * @param {{clearRadius, length, axis:'x'|'y', faces, startAngleDeg,
-   *          center:{x,y,z}}} o - clearRadius is the CIRCUMradius
-   *        (indexedClearRadius), i.e. corner-to-axis, not the apothem.
+   *  center:{x,y,z}}} o - clearRadius is the CIRCUMradius
+   *   (indexedClearRadius), i.e. corner-to-axis, not the apothem.
    */
   setIndexedBlank(o) {
     this.removeRotaryBlank();
@@ -170,13 +166,13 @@ export class StockLayer3D {
     if (o.axis === 'x') geo.rotateZ(Math.PI / 2);
     const color = this.core.options.stockColor;
     this.rotaryBlank = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-      color, transparent: true, opacity: 0.12, depthWrite: false
+      color, transparent: true, opacity: STOCK_OPACITY, depthWrite: false
     }));
-    this.rotaryBlank.renderOrder = 10;
+    this.rotaryBlank.renderOrder = STOCK_ORDER;
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({
       color, transparent: true, opacity: 0.5, depthWrite: false, depthTest: true
     }));
-    edges.renderOrder = 11;
+    edges.renderOrder = STOCK_ORDER + 1;
     this.rotaryBlank.add(edges);
     this.rotaryBlank.position.set(o.center.x, o.center.y, o.center.z);
     this.group.add(this.rotaryBlank);

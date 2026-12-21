@@ -16,15 +16,13 @@
   
   const ROOT = (typeof self !== 'undefined') ? self : window;
   const C = ROOT.CAMConfig.constants;
-  const D = ROOT.CAMConfig.defaults;
   const PRECISION = C.precision.coordinate;
-  const debugState = D.debug;
   const T_EPS = 1e-7;
   const DEG_EPS = 1e-12;
   // field-worker installs its CAMConfig snapshot before importScripts and
-  // MUTATES it per job, so the C / D / debugState captures above stay live
-  // in the worker. Everything else derived from C.vcarve is read at its
-  // call site; only what more than one stage needs is hoisted here.
+  // MUTATES it per job, so the C capture above stays live in the worker.
+  // Everything else derived from C.vcarve is read at its call site; only
+  // what more than one stage needs is hoisted here.
   const RESAMPLE_KEEP_RAD = C.vcarve.resampleCornerAngle * Math.PI / 180;
   // Arc endpoints naming one circumcentre are bit-identical, so the
   // graph key only has to reject numerical noise. A coordinate-scale
@@ -35,13 +33,13 @@
     /**
      * @param {Object} primitive  PathPrimitive (or convertible) - one region
      * @param {Object} options
-     *  vbitAngle      {number} included angle in degrees (default 90)
-     *  startDepth     {number} mm below surface where carving starts (default 0)
-     *  maxDepth       {number|null} mm magnitude; Z is clamped to -maxDepth.
+     *  vbitAngle {number} included angle in degrees (default 90)
+     *  startDepth {number} mm below surface where carving starts (default 0)
+     *  maxDepth {number|null} mm magnitude; Z is clamped to -maxDepth.
      *  minChainLength {number} drop output chains shorter than this (default 0 = keep all)
-     *  tipRadius      {number} V-bit tip flat radius (default 0)
-     *  cornerAngle    {number} boundary turn threshold in degrees (default 30)
-     *  sampleSpacing  {number} boundary resampling step in mm (default 0.15)
+     *  tipRadius {number} V-bit tip flat radius (default 0)
+     *  cornerAngle {number} boundary turn threshold in degrees (default 30)
+     *  sampleSpacing {number} boundary resampling step in mm (default 0.15)
      * @returns {Array} PathPrimitive-like objects with {x,y,z} points
      */
     generateVCarvePaths(primitive, options = {}) {
@@ -57,19 +55,16 @@
         console.error(`[VCarveGenerator] Invalid V-bit angle: ${vbitAngle}`);
         return [];
       }
-
       options.onProgress?.({ frac: 0.05, label: { key: 'progress.vcarveContours' } });
       const contours = this.prepareContours(primitive);
       if (contours.length === 0) {
         this.debug('No usable contours after preparation');
         return [];
       }
-
       const { tClamp, maxDepth: effMaxDepth } = VCarveGenerator.resolveDepthLimit({vbitAngle, startDepth, maxDepth, tipRadius, maxCutRadius: options.maxCutRadius});
       const floorLoops = (tClamp !== null && Array.isArray(options.floorLoops)) ? options.floorLoops : [];
       const spacing = Math.max(10 * PRECISION, options.sampleSpacing || 0.15);
       const zFloor = (effMaxDepth !== null) ? -effMaxDepth : null;
-
       // FAST PATH: Single-contour geometric circles / segmented circles
       if (1 === contours.length && !contours[0].isHole) {
         const circleInfo = this.detectCircleLike(contours[0].points);
@@ -85,7 +80,6 @@
               vcarvePass: "floor-perimeter",
               ridgeRisk: circleInfo.radius > 2 * tClamp,
               isHole: false,
-              stitched: false,
               stroke: true,
               fill: false,
               strokeWidth: 0
@@ -104,30 +98,26 @@
           return out;
         }
       }
-
       // GENERAL PATH: Voronoi Medial Axis (Delaunator)
       options.onProgress?.({ frac: 0.15, label: { key: 'progress.vcarveMedial' } });
       const { arcs, field } = this.computeMedialAxis(contours, {
         cornerAngleRad: cornerAngle * Math.PI / 180,
-        sampleSpacing: spacing
+        sampleSpacing: spacing,
+        onProgress: options.onProgress
       });
-
       this.debug(`Skeleton: ${arcs.length} arc(s), ${floorLoops.length} floor loop(s) from ${contours.length} contour(s)`);
       if (arcs.length === 0 && floorLoops.length === 0) return [];
-
       const graph = this.buildArcGraph(arcs);
       let prunedArcs = this.pruneSkeleton(arcs, { noiseThreshold, graph });
-
       const branchLengthFloor = C.vcarve.branchLengthFactor * spacing;
       const branchDepthFloor = C.vcarve.branchDepthFactor * spacing;
       prunedArcs = this.pruneShortBranches(prunedArcs, {
-      lengthFloor: branchLengthFloor,
-      depthFloor: branchDepthFloor,
-      tipFloor: tipRadius,
-      sampleSpacing: spacing
+        lengthFloor: branchLengthFloor,
+        depthFloor: branchDepthFloor,
+        tipFloor: tipRadius,
+        sampleSpacing: spacing
       });
       let chains = this.chainArcs(prunedArcs);
-
       // Component rescue: if a sub-tool speck or isolated round dot lost all arcs, emit center plunge
       const survivors = new Set(prunedArcs);
       const aliveComponents = new Set();
@@ -144,11 +134,9 @@
         chains.push([{ x: n.x, y: n.y, t: 0 }, { x: n.x, y: n.y, t: n.t }]);
       }
       if (deepestLost.size > 0) this.debug(`Rescued ${deepestLost.size} fully-pruned component(s) as centre plunge(s)`);
-
       chains = this.smoothChainClearance(chains, { passes: C.vcarve.clearanceSmoothPasses, field });
-      
+    
       this.debug(`Chained into ${chains.length} continuous path(s)`);
-
       // Flat-zone coverage
       const floorPaths = [];
       if (floorLoops.length > 0) {
@@ -165,11 +153,9 @@
             }
           }
         }
-
         const normalized = floorLoops.map(l => Array.isArray(l)
           ? { points: l, isHole: false }
           : { points: l.points || [], isHole: true === l.isHole });
-
         const floorProps = (pass, extra) => ({
           is3DContour: true,
           role: 'vcarve_path',
@@ -179,7 +165,6 @@
           strokeWidth: 0,
           ...extra
         });
-
         for (const loop of normalized) {
           const denseLoop = this.resampleClosed(loop.points, spacing).points;
           if (denseLoop.length < 4) continue;
@@ -193,7 +178,6 @@
             }
             insideRuns.sort((a, b) => b._len - a._len);
           }
-
           let loopMaxT = 0;
           for (const run of insideRuns) for (const n of run) if (n.t > loopMaxT) loopMaxT = n.t;
           const ridgeRisk = loopMaxT > 2 * tClamp + T_EPS;
@@ -201,11 +185,11 @@
           const stitched = spine ? this.stitchFloorRegion(denseLoop, spine, zFloor, 2 * spacing) : null;
           const pts = stitched || this.closedPerimeter(denseLoop, zFloor);
           if (pts && !(pts.length < 3)) {
-            floorPaths.push(this.makePath3D(pts, floorProps('floor-perimeter', { ridgeRisk, isHole: loop.isHole, stitched: null !== stitched })));
+            floorPaths.push(this.makePath3D(pts, floorProps('floor-perimeter', { ridgeRisk, isHole: loop.isHole })));
             for (let r = stitched ? 1 : 0; r < insideRuns.length; r++) {
               const run = insideRuns[r];
               if (run._len >= PRECISION) {
-                floorPaths.push(this.makePath3D(run.map(n => ({ x: n.x, y: n.y, z: zFloor })), floorProps('floor-spine', { ridgeRisk, isHole: false, stitched: false })));
+                floorPaths.push(this.makePath3D(run.map(n => ({ x: n.x, y: n.y, z: zFloor })), floorProps('floor-spine', { ridgeRisk, isHole: false })));
               }
             }
             for (const run of insideRuns) {
@@ -215,7 +199,6 @@
           }
         }
       }
-
       options.onProgress?.({ frac: 0.85, label: { key: 'progress.vcarveChains' } });
       const out = this.chainsToPrimitives(chains, tanHalf, startDepth, effMaxDepth, minChainLength, tipRadius);
       out.push(...floorPaths);
@@ -231,18 +214,15 @@
      * that circle to within tolerance, else null. Single plunge
      * optimization applies only to closed loops; open arcs and fillets
      * must traverse medial axis Voronoi ribs.
-     * 
      * The fit is algebraic over the loop's own points. A vertex MEAN is
      * the circle centre only for samples uniform in ANGLE, and a
      * pre-segmented arc source is not - bezier flattening and mixed
      * line/arc runs cluster vertices, and the bias then reads as radial
      * deviation and rejects the circle.
-     * 
      * Deviation is measured at vertices AND edge midpoints: an inscribed
      * n-gon passes through the fit at every vertex and misses it by the
      * sagitta in between, so the midpoints are what separate a circle
      * from a coarse polygon.
-     * 
      * The radial band is the aspect gate and nothing here may scale with
      * sampleSpacing: |dr| <= tau*R accepts exactly a/b <= (1+tau)/(1-tau),
      * while a spacing floor makes the same test absolute (a - b <= 2*spacing)
@@ -254,7 +234,6 @@
     detectCircleLike(points) {
       const n = points.length;
       if (n < 6) return null;
-
       let area = 0, perim = 0;
       for (let i = 0; i < n; i++) {
         const p1 = points[i], p2 = points[(i + 1) % n];
@@ -263,15 +242,12 @@
       }
       area = Math.abs(area) / 2;
       if (area < PRECISION * PRECISION || perim < PRECISION) return null;
-
       // Isoperimetric prefilter - rejects rectangles and stars before
       // the fit is worth paying for. Loose on purpose; the radial band
       // below is the gate that decides.
       if (4 * Math.PI * area / (perim * perim) < 0.92) return null;
-
       const fit = this.fitCircle(points);
       if (!fit) return null;
-
       // Absolute floor is the coordinate grid, not the sample step:
       // at R = 0.3mm a purely relative band is three quantisation units.
       const tol = Math.max(2 * PRECISION, C.vcarve.circleTolerance * fit.radius);
@@ -296,7 +272,6 @@
       let mx = 0, my = 0;
       for (const p of points) { mx += p.x; my += p.y; }
       mx /= n; my /= n;
-
       let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
       for (const p of points) {
         const x = p.x - mx, y = p.y - my;
@@ -306,10 +281,8 @@
       }
       const det = sxx * syy - sxy * sxy;
       if (Math.abs(det) < DEG_EPS) return null;
-
       const cx = (sxz * syy - syz * sxy) / (2 * det);
       const cy = (syz * sxx - sxz * sxy) / (2 * det);
-
       let r = 0;
       for (const p of points) r += Math.hypot(p.x - mx - cx, p.y - my - cy);
       return { cx: cx + mx, cy: cy + my, radius: r / n };
@@ -326,20 +299,16 @@
         if (converted?.contours?.length > 0) source = converted;
       }
       if (!source.contours || source.contours.length === 0) return [];
-
       const prepared = [];
       for (const rawContour of source.contours) {
         // GeometryTessellation is main-thread-only today: this file runs
         // both in the worker and as the sync fallback, so the probe is
         // load-context detection, not a load-order guard.
         const contour = rawContour.arcSegments?.length ? GeometryTessellation.contourArcsToPath(rawContour) : rawContour;
-
         let pts = (contour.points || []).map(p => ({ x: p.x, y: p.y }));
         if (pts.length < 3) continue;
-
         // Drop closing duplicate
         if (Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < PRECISION) pts.pop();
-
         // Dedupe consecutive points
         pts = pts.filter((p, i) => {
           if (i === 0) return true;
@@ -347,7 +316,6 @@
           return Math.hypot(p.x - q.x, p.y - q.y) >= PRECISION;
         });
         if (pts.length < 3) continue;
-
         const isHole = true === contour.isHole;
         const area = ROOT.GeometryPoints.calculateWinding(pts);
         if (Math.abs(area) < PRECISION * PRECISION) {
@@ -382,10 +350,10 @@
      * one wins:
      *  user - vcarveMaxDepth, the depth the operator asked not to pass
      *  tool - the clearance the bit can physically reach, from its
-     *         widest cutting radius and its flute length
+     *   widest cutting radius and its flute length
      * @returns {{tClamp: ?number, maxDepth: ?number}} clearance at which
-     *          the bit bottoms out, and the matching depth. Both null only
-     *          when neither limit exists.
+     *  the bit bottoms out, and the matching depth. Both null only
+     *  when neither limit exists.
      */
     resolveDepthLimit(opts = {}) {
       const vbitAngle = opts.vbitAngle || 90;
@@ -429,7 +397,6 @@
           w++;
         }
       }
-
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (let i = 0; i < coords.length; i += 2) {
         const x = coords[i], y = coords[i + 1];
@@ -438,7 +405,6 @@
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       }
-
       let cell = Math.max(C.vcarve.clearanceGridCell * spacing, 10 * PRECISION);
       let cols = 1, rows = 1;
       for (;;) {
@@ -461,8 +427,11 @@
       };
       for (let s = 0; s < nSeg; s++) {
         spanOf(s);
-        for (let gy = box[2]; gy <= box[3]; gy++)
-          for (let gx = box[0]; gx <= box[1]; gx++) start[gy * cols + gx + 1]++;
+        for (let gy = box[2]; gy <= box[3]; gy++) {
+          for (let gx = box[0]; gx <= box[1]; gx++) {
+            start[gy * cols + gx + 1]++;
+          }
+        }
       }
       for (let c = 0; c < nCell; c++) start[c + 1] += start[c];
       const items = new Int32Array(start[nCell]);
@@ -475,7 +444,6 @@
           }
         }
       }
-
       let hx = 0, hy = 0;
       const segDist = (px, py, s) => {
         const ga = segA[s], gb = segB[s];
@@ -489,10 +457,8 @@
         hy = ay + u * dy;
         return Math.hypot(px - hx, py - hy);
       };
-
       const rMax = cols + rows;
       const field = { cell, hitX: 0, hitY: 0 };
-
       field.clearance = (px, py) => {
         const gx0 = Math.min(cols - 1, Math.max(0, Math.floor((px - minX) / cell)));
         const gy0 = Math.min(rows - 1, Math.max(0, Math.floor((py - minY) / cell)));
@@ -552,12 +518,11 @@
     /**
      * Uniform arc-length resampling of a closed loop.
      *
-     * Input density is a Clipper/arc-reconstruction contract
-     * (geometry.segments.targetLength = 0.01mm, minArc = 200), so a
-     * curved wall arrives 5-15x denser than sampleSpacing. Subdividing
-     * without decimating carries that into Delaunay, where a smooth
-     * wall becomes a fan of near-cocircular slivers.
-     *
+     * Input density follows the pipeline tessellation (geometry.segments:
+     * chords within 0.5 µm of the curve), so a small-radius wall arrives
+     * far denser than sampleSpacing. Subdividing without decimating carries
+     * that into Delaunay, where a smooth wall becomes a fan of
+     * near-cocircular slivers.
      * A vertex is kept verbatim only when it is a corner AT THE SAMPLE
      * SCALE: past cornerKeepRad AND owning at least cornerTurnShare of
      * the absolute turn within one `spacing` of arc length each side.
@@ -567,7 +532,6 @@
      * never counted. Without that ordering a polygon corner sums its
      * two neighbours' full turns and fails its own test (a square then
      * loses all four corners).
-     *
      * Kept corners anchor the sampling: each run between two of them is
      * divided into an integer number of equal steps, so an edge lands in
      * roughly [0.67, 1.5] * spacing everywhere and no run ends against a
@@ -584,7 +548,6 @@
       const sTurn = new Float64Array(n);
       const absTurn = new Float64Array(n);
       const segLen = new Float64Array(n); // length of edge i -> i+1
-
       for (let i = 0; i < n; i++) {
         const p0 = points[(i - 1 + n) % n], p1 = points[i], p2 = points[(i + 1) % n];
         const ux = p1.x - p0.x, uy = p1.y - p0.y;
@@ -595,12 +558,10 @@
         sTurn[i] = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
         absTurn[i] = Math.abs(sTurn[i]);
       }
-
       const keep = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
         if (absTurn[i] < RESAMPLE_KEEP_RAD) continue;
         let signed = sTurn[i], total = absTurn[i], dominant = true;
-
         // Back: edge (j-1 -> j) is the arc distance to vertex j-1. The
         // budget is checked BEFORE the neighbour is counted, so a vertex
         // outside the window contributes nothing and does not suppress.
@@ -613,7 +574,6 @@
           signed += sTurn[e]; total += absTurn[e]; j = e;
         }
         if (!dominant) continue;
-
         arc = 0; j = i;
         for (let g = 0; g < n; g++) {
           arc += segLen[j];
@@ -623,13 +583,11 @@
           signed += sTurn[f]; total += absTurn[f]; j = f;
         }
         if (!dominant) continue;
-
         // Net signed turn across the window
         if (Math.abs(signed) < RESAMPLE_KEEP_RAD) continue;
         if (absTurn[i] < share * total) continue;
         keep[i] = 1;
       }
-
       const out = [];
       const outKeep = [];
       const pushPt = (x, y, isCorner) => {
@@ -639,14 +597,12 @@
           outKeep.push(isCorner ? 1 : 0);
         }
       };
-
       // Arc length walking forward from a to b. a === b is the full ring.
       const runLength = (a, b) => {
         let L = 0, i = a;
         do { L += segLen[i]; i = (i + 1) % n; } while (i !== b);
         return L;
       };
-
       // Places k * (L / steps) along the run, so the LAST edge of the run
       // is the same length as the rest. A running remainder instead leaves
       // an arbitrary fraction of `spacing` against the far anchor, so a few
@@ -672,15 +628,18 @@
           pushPt(p.x + f * (q.x - p.x), p.y + f * (q.y - p.y), false);
         }
       };
-
       const anchors = [];
-      for (let i = 0; i < n; i++) if (keep[i]) anchors.push(i);
+      for (let i = 0; i < n; i++) {
+        if (keep[i]) anchors.push(i);
+      }
       if (anchors.length === 0) {
         // No corner to anchor to, so the seam is arbitrary and the whole
         // ring divides as one run. Three samples minimum or Delaunator
         // has no interior to triangulate.
         let L = 0;
-        for (let i = 0; i < n; i++) L += segLen[i];
+        for (let i = 0; i < n; i++) {
+          L += segLen[i];
+        }
         const steps = Math.max(3, Math.round(L / spacing));
         const step = L / steps;
         let i = 0, walked = 0;
@@ -753,9 +712,11 @@
       }
       const N = sContour.length;
       if (N < 3) return { arcs, field: null };
-
       const field = this.buildClearanceField(coords, cBase, cCount, spacing);
-
+      // Heartbeats through the skeleton, the longest stretch of a run: once the
+      // clearance field is built, then in strides through the triangle sweep.
+      const beat = frac => opts.onProgress?.({ frac, label: { key: 'progress.vcarveMedial' } });
+      beat(0.25);
       const polyBB = polys.map(ring => {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const p of ring) {
@@ -770,17 +731,17 @@
 
       // Signed turn angle (CCW outer in Y-up: convex corners > 0, reflex corners < 0)
       const turn = new Float64Array(N);
-      { // REVIEW - Why this syntax with lonely {} brackets?
-        let base = 0;
-        for (const ring of polys) {
-          const m = ring.length;
-          for (let i = 0; i < m; i++) {
-            const p0 = ring[(i - 1 + m) % m], p1 = ring[i], p2 = ring[(i + 1) % m];
-            const ux = p1.x - p0.x, uy = p1.y - p0.y;
-            const vx = p2.x - p1.x, vy = p2.y - p1.y;
-            turn[base + i] = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
-          }
-          base += m;
+      for (let ci = 0; ci < polys.length; ci++) {
+        const ring = polys[ci];
+        const base = cBase[ci];
+        const m = cCount[ci];
+        for (let i = 0; i < m; i++) {
+          const p0 = ring[(i - 1 + m) % m];
+          const p1 = ring[i];
+          const p2 = ring[(i + 1) % m];
+          const ux = p1.x - p0.x, uy = p1.y - p0.y;
+          const vx = p2.x - p1.x, vy = p2.y - p1.y;
+          turn[base + i] = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
         }
       }
 
@@ -788,7 +749,6 @@
       const tri = del.triangles, half = del.halfedges;
       const nTri = tri.length / 3 | 0;
       if (nTri === 0) return { arcs, field };
-
       const nextHE = e => (e % 3 === 2 ? e - 2 : e + 1);
       const ekey = (a, b) => (a < b ? a * N + b : b * N + a);
       const walls = new Set();
@@ -806,7 +766,6 @@
       for (const w of walls) {
         if (!delEdges.has(w)) wallsMissing++;
       }
-
       const parityInside = (x, y) => {
         let inside = false;
         for (let r = 0; r < polys.length; r++) {
@@ -829,7 +788,6 @@
         return parityInside((coords[a] + coords[b] + coords[c]) / 3, (coords[a + 1] + coords[b + 1] + coords[c + 1]) / 3);
       };
       const isWallHE = e => walls.has(ekey(tri[e], tri[nextHE(e)]));
-
       const inside = new Uint8Array(nTri);
       let useParity = wallsMissing > 0;
       if (!useParity) {
@@ -862,12 +820,10 @@
         }
       }
       if (useParity) for (let t = 0; t < nTri; t++) inside[t] = centroidInside(t) ? 1 : 0;
-
       const ccx = new Float64Array(nTri), ccy = new Float64Array(nTri);
       const ccr = new Float64Array(nTri);
       const ccOk = new Uint8Array(nTri);
       const vertTri = Array.from({ length: N }, () => []);
-
       // Corner ramp from an apex to its spoke target. Clearance is the
       // exact query at every step INCLUDING the last, so the ramp arrives
       // at the target's own t by construction - there is no terminal step
@@ -895,9 +851,9 @@
         }
         return true;
       };
-
       let ccRejected = 0, ridgeMoved = 0, ridgeCapped = 0, maxRidgeMove = 0;
       for (let t = 0; t < nTri; t++) {
+        if ((t & 0x3FFF) === 0) beat(0.25 + 0.35 * t / nTri); // REVIEW - What is this checking?
         if (!inside[t]) continue;
         const ia = 2 * tri[3 * t], ib = 2 * tri[3 * t + 1], ic = 2 * tri[3 * t + 2];
         const ax = coords[ia], ay = coords[ia + 1];
@@ -916,7 +872,6 @@
         let ok = (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
         if (!ok) ok = parityInside(px, py);
         if (!ok) { ccRejected++; continue; }
-
         // The circumcentre is equidistant from three SAMPLE POINTS, not
         // from the walls they sit on. Between two walls of separation 2h
         // it misses the true ridge by ~s^2/(16h), alternating sides with
@@ -947,13 +902,11 @@
         const moved = Math.hypot(rx - px, ry - py);
         if (moved > PRECISION) ridgeMoved++;
         if (moved > maxRidgeMove) maxRidgeMove = moved;
-
         ccx[t] = rx; ccy[t] = ry; ccr[t] = d1; ccOk[t] = 1;
         vertTri[tri[3 * t]].push(t);
         vertTri[tri[3 * t + 1]].push(t);
         vertTri[tri[3 * t + 2]].push(t);
       }
-
       // Boundary turn accumulated strictly BETWEEN two contact samples,
       // the shorter way round. Two contacts on one smooth stretch of wall
       // accumulate almost nothing - that is a construction rib and
@@ -976,7 +929,6 @@
         }
         return Math.abs(acc);
       };
-
       let ribs = 0;
       for (let e = 0; e < half.length; e++) {
         const o = half[e];
@@ -989,7 +941,6 @@
         if (isRib) ribs++;
         arcs.push({ x1: ccx[ta], y1: ccy[ta], t1: ccr[ta], x2: ccx[tb], y2: ccy[tb], t2: ccr[tb], c: isRib });
       }
-
       // Corner spokes for CONVEX vertices (signed turn >= cornerRad).
       // Winding is normalized in prepareContours, so the left-hand normal
       // is the inward one on outers AND holes and the sign test means one
@@ -1015,7 +966,6 @@
           const lb = Math.hypot(bx, by);
           if (lb < DEG_EPS) continue;
           bx /= lb; by /= lb;
-
           // Nearest circumcentre inside the bisector cone. Ranking by
           // alignment instead lets a node several millimetres down the
           // stem win on cos alone. The relaxed fallback accepts a node
@@ -1047,7 +997,6 @@
           else spokeBlocked++;
         }
       }
-
       // t is a distance function and therefore 1-Lipschitz: no arc can
       // change clearance faster than it moves. A nonzero count here is a
       // clearance bug upstream, and reads downstream as a Z step.
@@ -1055,7 +1004,6 @@
       for (const a of arcs) {
         if (Math.abs(a.t2 - a.t1) > Math.hypot(a.x2 - a.x1, a.y2 - a.y1) + 10 * PRECISION) lipschitz++;
       }
-
       // A wall edge Delaunay never built cannot be caught by isWallHE, so
       // arcs cross it: the two sides of a feature thinner than the sample
       // step are triangulated as one region. This is the "generator warns"
@@ -1095,7 +1043,6 @@
         nodes.set(k, n);
         return n;
       };
-
       for (let i = 0; i < arcs.length; i++) {
         const a = arcs[i];
         const na = touch(a.x1, a.y1, a.t1);
@@ -1107,12 +1054,10 @@
           nb.arcs.push({ idx: i, other: na });
         }
       }
-
       for (let i = 0; i < arcs.length; i++) {
         const { a, b } = ends[i];
         arcLen[i] = Math.hypot(b.x - a.x, b.y - a.y);
       }
-
       let components = 0;
       for (const n of nodes.values()) {
         if (n.component !== -1) continue;
@@ -1132,18 +1077,18 @@
       return { nodes, ends, arcLen, components };
     },
 
-    /* Splits the arc graph into maximal degree-2 runs. A chain STOPS at
-      * every node that is not a through-node, so a junction is a terminal
-      * point on every chain that reaches it and its position is identical
-      * in all of them - nothing downstream has to protect it. Chains are
-      * oriented shallow -> deep so the plunge lands at the shallow end.
-      */
+    /**
+     * Splits the arc graph into maximal degree-2 runs. A chain STOPS at
+     * every node that is not a through-node, so a junction is a terminal
+     * point on every chain that reaches it and its position is identical
+     * in all of them - nothing downstream has to protect it. Chains are
+     * oriented shallow -> deep so the plunge lands at the shallow end.
+     */
     chainArcs(arcs) {
       const { nodes } = this.buildArcGraph(arcs);
       const used = new Set();
       const chains = [];
       const snap = (n) => ({ x: n.x, y: n.y, t: n.t });
-
       // Walks out of `start` along `firstArc` until a node that is not
       // degree 2. Terminates on a closed ring because the seed arc is
       // already used by the time the walk returns to it.
@@ -1158,8 +1103,7 @@
           edge = node.arcs.find((e) => !used.has(e.idx)) || null;
         }
         return chain;
-        };
-
+        }
         const seed = (n) => {
         for (const e of n.arcs) {
           if (used.has(e.idx)) continue;
@@ -1167,7 +1111,6 @@
           if (chain.length > 1) chains.push(chain);
         }
       };
-
       for (const n of nodes.values()) {
         if (n.arcs.length !== 2) seed(n);
       }
@@ -1175,7 +1118,6 @@
       for (const n of nodes.values()) {
         seed(n);
       }
-
       for (const chain of chains) {
         if (chain[0].t > chain[chain.length - 1].t + T_EPS) chain.reverse();
       }
@@ -1189,18 +1131,15 @@
     pruneSkeleton(arcs, opts = {}) {
       const noiseThreshold = opts.noiseThreshold || 0;
       if (!arcs || arcs.length === 0) return arcs;
-
       const { nodes, ends } = opts.graph || this.buildArcGraph(arcs);
       const degree = new Map();
       for (const n of nodes.values()) {
         degree.set(n, n.arcs.length);
       }
-
       const alive = new Uint8Array(arcs.length);
       for (let i = 0; i < arcs.length; i++) {
         alive[i] = ends[i].loop ? 0 : 1;
       }
-
       let changed = true;
       while (changed) {
         changed = false;
@@ -1208,17 +1147,14 @@
           if (!alive[i]) continue;
           const { a, b } = ends[i];
           if (degree.get(a) !== 1 && degree.get(b) !== 1) continue;
-
           const prunable = arcs[i].c === true || (noiseThreshold > 0 && Math.abs(a.t - b.t) < noiseThreshold);
           if (!prunable) continue;
-
           alive[i] = 0;
           degree.set(a, degree.get(a) - 1);
           degree.set(b, degree.get(b) - 1);
           changed = true;
         }
       }
-
       const kept = [];
       let removed = 0;
       for (let i = 0; i < arcs.length; i++) {
@@ -1234,13 +1170,11 @@
       const tipFloor = floors.tipFloor || 0;
       const sampleSpacing = floors.sampleSpacing || 0.15;
       if ((lengthFloor <= 0 && depthFloor <= 0 && tipFloor <= 0) || !arcs || arcs.length === 0) return arcs;
-
       const { nodes, ends, arcLen } = this.buildArcGraph(arcs);
       const dead = new Uint8Array(arcs.length);
       for (let i = 0; i < arcs.length; i++) {
         if (ends[i].loop) dead[i] = 1;
       }
-
       const degOf = (n) => {
         let d = 0;
         for (const e of n.arcs) {
@@ -1248,13 +1182,11 @@
         }
         return d;
       };
-
       let changed = true;
       while (changed) {
         changed = false;
         for (const node of nodes.values()) {
           if (degOf(node) !== 1) continue;
-
           const branch = [];
           const ts = [node.t];
           let cur = node, prevIdx = -1, maxT = 0, length = 0;
@@ -1278,18 +1210,15 @@
             if (deg === 1) break;
           }
           if (branch.length === 0) continue;
-
           const minT = Math.min(...ts);
           const span = maxT - minT;
           // Protect genuine corner ramps: a branch that gets within one
           // sample of the tip contact clearance is ramping to Z0.
           const reachesBoundary = minT <= tipFloor + sampleSpacing;
           const isRealCornerRamp = reachesBoundary || (span > depthFloor && minT < 0.5 * maxT);
-
           const drop = endedAtJunction
             ? (!isRealCornerRamp && maxT < depthFloor && length < lengthFloor)
             : maxT < tipFloor;
-
           if (drop) {
             for (const idx of branch) {
               dead[idx] = 1;
@@ -1298,7 +1227,6 @@
           }
         }
       }
-
       const kept = [];
       let removed = 0;
       for (let i = 0; i < arcs.length; i++) {
@@ -1311,11 +1239,9 @@
     stitchFloorRegion(loop, spine, zFloor, maxBridge) {
       if (!loop || loop.length < 4) return null;
       if (!spine || spine.length < 2) return null;
-
       const s0 = spine[0];
       const s1 = spine[spine.length - 1];
       if (Math.hypot(s1.x - s0.x, s1.y - s0.y) < PRECISION) return null;
-
       const nearest = (pt) => {
         let idx = -1, distSq = Infinity;
         for (let i = 0; i < loop.length; i++) {
@@ -1327,7 +1253,6 @@
       };
       const n0 = nearest(s0);
       const n1 = nearest(s1);
-
       // The bridge is a cutting move at zFloor across floor nothing else
       // clears. It earns that only when a spine end sits against the
       // perimeter; when both ends are inboard it is a stray chord and the
@@ -1335,7 +1260,6 @@
       const useTail = n1.distSq <= n0.distSq;
       const join = useTail ? n1 : n0;
       if (join.idx === -1 || join.distSq > maxBridge * maxBridge) return null;
-
       // Spine FIRST. Its free end is a medial node a groove chain was
       // _claimed-split at - same XY, same zFloor, same node object - so
       // the optimizer's 3D continuation link enters here with no retract
@@ -1346,7 +1270,6 @@
         const q = seq[seq.length - 1];
         if (!q || Math.hypot(p.x - q.x, p.y - q.y) >= PRECISION) seq.push({ x: p.x, y: p.y, z: zFloor });
       };
-
       if (useTail) for (let i = 0; i < spine.length; i++) push(spine[i]);
       else for (let i = spine.length - 1; i >= 0; i--) {
         push(spine[i]);
@@ -1354,7 +1277,6 @@
       for (let k = 0; k <= loop.length; k++) {
         push(loop[(join.idx + k) % loop.length]);
       }
-
       return seq.length >= 3 ? seq : null;
     },
 
@@ -1415,8 +1337,10 @@
             chain[i].y = .5 * sy[i] + .25 * (sy[i - 1] + sy[i + 1]);
           }
         }
-        if (field) for (let i = 1; i < len - 1; i++) {
-          chain[i].t = field.clearance(chain[i].x, chain[i].y);
+        if (field) {
+          for (let i = 1; i < len - 1; i++) {
+            chain[i].t = field.clearance(chain[i].x, chain[i].y);
+          }
         }
       }
       return chains;
@@ -1465,8 +1389,7 @@
     chainsToPrimitives(chains, tanHalf, startDepth, maxDepth, minChainLength, tipRadius = 0) {
       const emitted = this.trimChainsToTip(chains, tipRadius);
       const zOf = t => -(startDepth + Math.max(0, t - tipRadius) / tanHalf);
-      const zFloor = maxDepth !== null ? -maxDepth : null;
-
+      const zFloor = maxDepth !== null ? -maxDepth : null
       let deepestT = 0;
       for (const chain of chains) {
         for (const n of chain) {
@@ -1479,7 +1402,6 @@
           `${deepestT.toFixed(3)}mm - centerlines will emit at Z0.`
         );
       }
-
       const splitUnclaimed = (chain) => {
         const segs = [];
         let cur = null;
@@ -1502,7 +1424,6 @@
         if (sawClaimed) for (const s of segs) s.split = true;
         return segs;
       };
-
       const emitChain = (chain, out) => {
         if (chain.length < 2) return;
         // A chain END at the tip contact clearance is a corner ramp.
@@ -1521,7 +1442,6 @@
           // Retain vertical plunge cuts (length === 0)
           if (l > 0 && l < minChainLength) return;
         }
-
         const points = [];
         let prev = null;
         for (const node of chain) {
@@ -1544,7 +1464,6 @@
           prev = node;
         }
         if (points.length < 2) return;
-
         const properties = {
           is3DContour: true,
           role: 'vcarve_path',
@@ -1553,19 +1472,15 @@
           fill: false,
           strokeWidth: 0
         };
-
         out.push(this.makePath3D(points, properties));
       };
-
       const out = [];
       for (const chain of emitted) for (const sub of splitUnclaimed(chain)) emitChain(sub, out);
       return out;
     },
 
     debug(message, data = null) {
-      if (!debugState.enabled) return;
-      data ? console.log(`[VCarveGenerator] ${message}`, data)
-           : console.log(`[VCarveGenerator] ${message}`);
+      DebugLog.log('VCarveGenerator', message, data);
     }
   };
 

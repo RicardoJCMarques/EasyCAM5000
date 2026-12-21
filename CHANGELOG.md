@@ -4,6 +4,51 @@ All notable changes to the **EasyCAM5000** project will be documented in this fi
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.9] - 2026-12-21
+
+### Added
+- **G-code Parser:** A new parser was needed to translate G-Code into movement intent data objects for new/future apps.
+- **EasyView5000:** New app, a G-code viewer and simulator. Opens programs from any CAM and plays them back move by move in 3D, timed with the machine's acceleration, with the program lines following playback and the stock carved as each tool cuts. Programs from EasyTrace5000 and EasyShape5000 open with their tools, stock and rotary setup. [README](easyview5000/README.md)
+- **g2core and TinyG Posts:** Experimental setups for Synthetos g2core and TinyG (discussion [#33](https://github.com/RicardoJCMarques/EasyCAM5000/issues/33)). Arcs are split into pieces of at most 120°, so a full circle never goes out with its end point, which g2core refuses. Programs restate G91.1, G40, G64 and the work offset before the start block, since M30 does not reset them, and leave out zero dwells and M10/M11. g2core offers its 16-slot tool table for tool length; TinyG takes T1-T31.
+- **Zip Import:** Drop or pick `.zip` archives; stored and compressed archives open in the browser. Each file inside loads as if dropped on its own, routed by its extension. macOS metadata and hidden files are skipped; password-protected, unsupported or damaged files are skipped and listed in the log.
+- **EasyShape5000 Keyboard Shortcuts** Numbers 1-7 select operation tabs.
+
+### Changed
+- **Back-end Cleanup:** = Performance improvements (V-carving is an order of magniture or two faster).
+- **Arc Tessellation:** Curves follow a fixed 0.5 µm chord tolerance instead of fixed segment counts. Small circles and arcs carry far fewer points (32 instead of 256 at 0.1 mm radius), so offsets and booleans get lighter at the same accuracy.
+- **Tab Placement:** Tabs are more evenly spaced but slide onto the nearest straight segment that holds a whole tab, and several starting positions are tried to put the most tabs on straights.
+- **Arc Tessellation:** Post-processors that don't support Arcs have a new input for point density in Machine Settings, in points per mm of arc (default 10, at least 16 per full circle). [#36](https://github.com/RicardoJCMarques/EasyCAM5000/issues/36)
+- **3D Colours:** The 3D view reads its colours from the theme and follows theme changes.
+- **Onboarding Highlight:** With reduced motion on, the first is statically outlined instead of cycling; otherwise the highlight now fades as intended.
+- **Read-Only Fields:** Read-only and locked number fields (laser spot size, setup locks) no longer show step arrows.
+- **Job Notes:** With Verbose comments on, exported G-code carries extra job notes: `(easycam ...)` lines with each tool's geometry, the stock or rotary setup, and each operation's feeds, depths and deepest Z, in mm (whatever the program's units). EasyView5000 can also read them back, so the job opens with its tools and stock set up.
+- **Arcs:** All arcs follow one rule in one module so everything agrees on full circles and degenerate arcs.
+- **Tool Geometry:** Tool types and their sizes are defined once; Tool Details offers every size a type has, and an operation's own angle, tip or corner radius reaches the job notes.
+- **Board Cutout Last:** The actual cutout is always the last cut, grouped by tool or not, and its row stays at the end of the Export Manager. Inside it, holes are cut first in travel order, then outlines from the smallest bounding box to the largest, so no board comes loose with cuts left [#35](https://github.com/RicardoJCMarques/EasyCAM5000/issues/35). A hole that frames another board waits until that board's outline is cut.
+- **Drill Points:** A drill that cuts through the stock goes deeper by its point (0.3 × the diameter at 118°). The operation notes the extra depth, and the max-safe-depth warning counts it. Tip Compensation, beside the drill's tool fields and on by default, turns it off for single-tool drilling; a tool with no stored point angle is taken as 118° [#34](https://github.com/RicardoJCMarques/EasyCAM5000/issues/34).
+- **Tool Number Limits:** Setups declare the highest tool number the control takes and the highest its tool table holds (`toolNumberMax`, `toolTableMax`). An export past either stops with a message instead of writing a program the control rejects mid-job. (Needed for g2core and TinyG.)
+
+### Fixed
+- **Rotated obrounds** Rotated obrounds are now preserved analytically until the last minute. Rotated drill slots are processed correctly as well.
+- **EasyShape Wireframe:** Moved, rotated and scaled shapes draw in place in wireframe mode, and outlines keep their width on scaled shapes in every view.
+- **Contours Closing on an Arc:** The closing arc survives arc reconstruction, toolpaths and SVG/laser export instead of becoming a straight chord.
+- **Arc-Only Loops:** A loop of one or two arcs (a circle split in two) is classified by its true area instead of reading as empty.
+- **Gerber Arcs and Slots:** Arc ends inside regions are tagged on the right vertex, and obround macro pads (two circles and a line) import as true slots.
+- **Laser Hatch Angle:** Hatch passes start from the configured angle instead of 0°.
+- **Laser and Vector Export:** Drill slots and rectangles cut on the line are exported as their outlines.
+- **Operation Notes Without Tool Changes:** A program that never changes tools while its operation notes name several draws each operation with its own tool, and warns that the change is made by hand.
+- **Arc Edge Cases:** A loop made of one full arc keeps its circle when stitched, and a zero-length arc no longer draws, or sizes bounds, as a full circle.
+- **4th Axis Rotation:** Tweaked logic to better handle constrained/unlimited 4th axis turns.
+
+### Known Problems & Limitations
+- **Multi-tool drilling** Drill bit tip angle compensation is always applied to tools that have pointAngle set with no way to disable.
+- **Laser Drill Geometry** Arcs/circles in drill geometry are exporting tessellated - still usable just larger files.
+- **2D Previews on Edge:** Some 2D preview geometry may render with artifacts in Edge. 3D and Chrome don't seem to be affected. (Firefox remains my recommendation.)
+- **Mold Mode:** The inversion on 3D flat reliefs is sort of working but not in a usable way yet.
+- **Gerber Packs:** Files route by extension, so a KiCad pack (zipped or as a folder) turns every `.gbr` layer, including mask, silkscreen, paste and edge cuts, into an isolation operation, and Protel solder mask (`.gts`/`.gbs`) loads as stencil.
+- **Roland Max Feed:** The Max Feed field stays editable on Roland setups, but output is clamped to the selected model's limit.
+
+
 ## [1.7.0] - 2026-11-10
 
 ### Added

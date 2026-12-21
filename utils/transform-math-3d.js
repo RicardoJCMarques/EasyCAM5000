@@ -347,7 +347,7 @@
      * result. The flat scene then seats the mesh by its top on the stock surface, so `z` is an
      * offset from that seat, and every consumer adds it back: sourceMesh.offsetZ, refresh3DModel,
      * the transform cue and Fit to Object.
-     * TODO(flat-placement): a 'file' seat like rotary.placement's - the mesh keeps its file's
+     * TODO(flat-placement) - a 'file' seat like rotary.placement's - the mesh keeps its file's
      * Z with Z0 on the stock top, and the grid reads the file's own coordinates.
      */
       placeMesh(mesh, t, m) {
@@ -369,7 +369,7 @@
        * axis across it and anchored along it by `t.radialAnchor`, else `frame.anchor`:
        * 'chuck' puts the end the chuck holds (`frame.chuckSide`) on 0, 'center' its middle,
        * 'file' keeps the file's own axial coordinate. `t.radialX/Y/Z` move it from there.
-       * TODO(rotary-fit): centre on the minimum enclosing circle of the cross-section
+       * TODO(rotary-fit) - centre on the minimum enclosing circle of the cross-section
        * (Welzl over the convex hull of the vertices projected along the axis) instead of
        * its box - the tightest swept radius, so the smallest blank and the fewest roughing
        * passes - and search the orientation for the same minimum, longest principal axis
